@@ -39,3 +39,5 @@ app.*.map.json
 Plan.md
 key.properties
 /android/build/
+
+/android/.kotlin/

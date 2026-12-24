@@ -3,14 +3,20 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:uuid/uuid.dart';
 
 import '../domain/qr_models.dart';
 import '../domain/qr_payload_codec.dart';
 import 'history_store.dart';
+import 'protection.dart';
 
 const int maximumBackupBytes = 10 * 1024 * 1024;
 const int maximumBackupItems = 10000;
+
+final class BackupPasswordRequired implements Exception {
+  const BackupPasswordRequired();
+}
 
 final class BackupFormatException extends FormatException {
   const BackupFormatException(super.message);
@@ -54,7 +60,10 @@ final class BackupService {
   final HistoryClock _clock;
   final HistoryIdFactory _idFactory;
 
-  Future<File> exportToDirectory(Directory directory) async {
+  Future<File> exportToDirectory(
+    Directory directory, {
+    String? password,
+  }) async {
     await historyStore.initialize();
     await directory.create(recursive: true);
 
@@ -62,16 +71,22 @@ final class BackupService {
     final basePath =
         '${directory.path}${Platform.pathSeparator}'
         'encqder-backup-${_fileTimestamp(now)}';
-    var file = File('$basePath.json');
+    final ext = password == null ? 'json' : 'encqder';
+    var file = File('$basePath.$ext');
     var suffix = 2;
     while (await file.exists()) {
-      file = File('$basePath-${suffix++}.json');
+      file = File('$basePath-${suffix++}.$ext');
     }
     final temporary = File('${file.path}.tmp');
-    final bytes = encodeBackup();
+    final source = encodeBackup();
+    final bytes = password == null
+        ? source
+        : await Protection.export(source, password);
 
     await temporary.writeAsBytes(bytes, flush: true);
-    HistoryDocumentCodec.decode(await temporary.readAsString());
+    if (!listEquals(bytes, await temporary.readAsBytes())) {
+      throw const BackupFormatException('Backup write failed verification.');
+    }
     await temporary.rename(file.path);
     return file;
   }
@@ -84,7 +99,10 @@ final class BackupService {
       final name = _basename(entity.path).toLowerCase();
       final isCurrentExport =
           name.startsWith('encqder-backup-') &&
-          (name.endsWith('.json') || name.endsWith('.json.tmp'));
+          (name.endsWith('.encqder') ||
+              name.endsWith('.encqder.tmp') ||
+              name.endsWith('.json') ||
+              name.endsWith('.json.tmp'));
       final isLegacyExport =
           name.startsWith('encqder_backup_') && name.endsWith('.zip');
       if (isCurrentExport || isLegacyExport) await entity.delete();
@@ -92,26 +110,47 @@ final class BackupService {
   }
 
   Uint8List encodeBackup() {
+    if (historyStore.items.length > maximumBackupItems) {
+      throw const BackupLimitException(
+        'Export exceeds 10,000 items. Reduce history before exporting.',
+      );
+    }
     final source = HistoryDocumentCodec.encode(
       historyStore.items,
       generatedAt: _clock(),
       pretty: true,
     );
-    return Uint8List.fromList(utf8.encode(source));
+    final bytes = utf8.encode(source);
+    if (bytes.length > maximumBackupBytes) {
+      throw const BackupLimitException(
+        'Export exceeds 10 MiB. Reduce history before exporting.',
+      );
+    }
+    return bytes;
   }
 
-  Future<ImportSummary> importFile(File file) async {
+  Future<ImportSummary> importFile(File file, {String? password}) async {
     final length = await file.length();
-    if (length > maximumBackupBytes) {
+    if (length > maximumBackupBytes + Protection.overhead) {
       throw const BackupLimitException('Backup files are limited to 10 MiB.');
     }
     return importBytes(
       await file.readAsBytes(),
       fileName: _basename(file.path),
+      password: password,
     );
   }
 
-  Future<ImportSummary> importBytes(List<int> bytes, {String? fileName}) async {
+  Future<ImportSummary> importBytes(
+    List<int> bytes, {
+    String? fileName,
+    String? password,
+  }) async {
+    if (Protection.matches(bytes, Protection.portable) &&
+        bytes.length <= maximumBackupBytes + Protection.overhead) {
+      if (password == null) throw const BackupPasswordRequired();
+      bytes = await Protection.restore(bytes, password);
+    }
     if (bytes.length > maximumBackupBytes) {
       throw const BackupLimitException('Backup files are limited to 10 MiB.');
     }

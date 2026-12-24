@@ -1,11 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../app/theme_controller.dart';
 import '../../data/backup_service.dart';
 import '../../data/history_store.dart';
+import '../../domain/qr_models.dart';
+import '../../domain/qr_payload_codec.dart';
 import '../create/create_screen.dart';
 import '../history/history_screen.dart';
+import '../scan/scan_result_sheet.dart';
 import '../scan/scan_screen.dart';
+import '../scan/scanner_boundary.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({
@@ -27,6 +32,80 @@ class _HomeScreenState extends State<HomeScreen> {
   final PageController _pageController = PageController(initialPage: 1);
   int _selectedIndex = 1;
 
+  static const _android = MethodChannel('encqder/android');
+  String? _sharedText;
+  int _pinnedRequest = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _android.setMethodCallHandler(_receive);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _android.invokeMethod<void>('ready').catchError((Object _) {});
+      }
+    });
+  }
+
+  Future<void> _receive(MethodCall call) async {
+    if (!mounted) return;
+    if (['scan', 'create', 'pinned', 'text'].contains(call.method)) {
+      Navigator.of(context).popUntil((r) => r.isFirst);
+    }
+    switch (call.method) {
+      case 'scan':
+        _selectPage(2);
+      case 'create':
+        _selectPage(0);
+      case 'pinned':
+        _pinnedRequest++;
+        _selectPage(1);
+      case 'text':
+        _sharedText = call.arguments as String;
+        _selectPage(0);
+      case 'image':
+      case 'imageError':
+        if (_selectedIndex == 2) _selectPage(1);
+        String? data;
+        if (call.method == 'image') {
+          final scanner = MobileScannerBoundary();
+          try {
+            data = await scanner.analyzeImage(call.arguments as String);
+          } catch (_) {
+            data = null;
+          } finally {
+            await scanner.dispose();
+          }
+        }
+        if (!mounted) return;
+        if (data == null || data.trim().isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Could not read a QR code. Share an image up to 20 MiB.',
+              ),
+            ),
+          );
+          return;
+        }
+        final payload = QrPayloadCodec.classify(data);
+        await showModalBottomSheet<void>(
+          context: context,
+          isScrollControlled: true,
+          builder: (_) => ScanResultSheet(
+            payload: payload,
+            onSave: () async {
+              await widget.historyStore.saveItem(
+                payload.rawData,
+                kind: payload.kind,
+                origin: QrOrigin.scanned,
+              );
+            },
+          ),
+        );
+    }
+  }
+
   void _selectPage(int index) {
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _selectedIndex = index);
@@ -39,6 +118,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    _android.setMethodCallHandler(null);
     _pageController.dispose();
     super.dispose();
   }
@@ -54,8 +134,12 @@ class _HomeScreenState extends State<HomeScreen> {
           setState(() => _selectedIndex = index);
         },
         children: [
-          CreateScreen(historyStore: widget.historyStore),
+          CreateScreen(
+            sharedText: _sharedText,
+            historyStore: widget.historyStore,
+          ),
           HistoryScreen(
+            pinnedRequest: _pinnedRequest,
             historyStore: widget.historyStore,
             backupService: widget.backupService,
             themeController: widget.themeController,
@@ -70,9 +154,11 @@ class _HomeScreenState extends State<HomeScreen> {
                 origin: origin,
               );
               if (!context.mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('Saved to history.')),
-              );
+              ScaffoldMessenger.of(context)
+                ..clearSnackBars()
+                ..showSnackBar(
+                  const SnackBar(content: Text('Saved to history.')),
+                );
             },
           ),
         ],
@@ -191,6 +277,9 @@ class _NavigationItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final caption = Localizations.localeOf(context).languageCode == 'hi'
+        ? const ['बनाएँ', 'इतिहास', 'स्कैन'][index]
+        : label;
     final selectedAmount = (1 - (currentPage - index).abs()).clamp(0.0, 1.0);
     final colors = Theme.of(context).colorScheme;
     final color = Color.lerp(
@@ -202,7 +291,7 @@ class _NavigationItem extends StatelessWidget {
     return Semantics(
       button: true,
       selected: selectedAmount > 0.5,
-      label: label,
+      label: caption,
       child: InkWell(
         key: ValueKey('nav-${label.toLowerCase()}'),
         customBorder: const StadiumBorder(),
@@ -226,7 +315,7 @@ class _NavigationItem extends StatelessWidget {
                           const SizedBox(width: 8),
                           Flexible(
                             child: Text(
-                              label,
+                              caption,
                               maxLines: 1,
                               overflow: TextOverflow.fade,
                               softWrap: false,

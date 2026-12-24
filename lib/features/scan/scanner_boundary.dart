@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -23,10 +22,10 @@ final class ScannerException implements Exception {
 }
 
 final class ScanCapture {
-  const ScanCapture({required this.data, this.image});
+  const ScanCapture({required this.data, this.others = const []});
 
   final String data;
-  final Uint8List? image;
+  final List<String> others;
 }
 
 /// The small platform seam used by [ScanScreen].
@@ -58,7 +57,8 @@ final class MobileScannerBoundary implements ScannerBoundary {
             autoStart: false,
             detectionSpeed: DetectionSpeed.normal,
             facing: CameraFacing.back,
-            returnImage: true,
+            formats: const [BarcodeFormat.qrCode],
+            returnImage: false,
           );
 
   final MobileScannerController _controller;
@@ -75,10 +75,16 @@ final class MobileScannerBoundary implements ScannerBoundary {
   @override
   Future<void> stop() => _controller.stop();
 
+  Future<void> torch() => _controller.toggleTorch();
+  Future<void> zoom(double scale) => _controller.setZoomScale(scale);
+
   @override
   Future<String?> analyzeImage(String path) async {
-    final capture = await _controller.analyzeImage(path);
-    return capture?.barcodes.firstOrNull?.rawValue?.trim();
+    final capture = await _controller.analyzeImage(
+      path,
+      formats: const [BarcodeFormat.qrCode],
+    );
+    return capture?.barcodes.firstOrNull?.rawValue;
   }
 
   @override
@@ -93,9 +99,15 @@ final class MobileScannerBoundary implements ScannerBoundary {
       useAppLifecycleState: false,
       scanWindow: scanWindow,
       onDetect: (capture) async {
-        final data = capture.barcodes.firstOrNull?.rawValue?.trim();
-        if (data == null || data.isEmpty) return;
-        await onDetect(ScanCapture(data: data, image: capture.image));
+        final values = capture.barcodes
+            .map((b) => b.rawValue)
+            .whereType<String>()
+            .where((v) => v.trim().isNotEmpty)
+            .toSet();
+        if (values.isEmpty) return;
+        await onDetect(
+          ScanCapture(data: values.first, others: values.skip(1).toList()),
+        );
       },
       placeholderBuilder: (_) => const ColoredBox(
         color: Colors.black,

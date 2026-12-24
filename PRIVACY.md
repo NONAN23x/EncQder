@@ -1,6 +1,6 @@
 # EncQder Privacy Notice
 
-Effective: July 17, 2026
+Updated December 24, 2026
 
 EncQder is an offline-first Android application. It has no accounts, advertising, analytics, tracking SDKs, or developer-operated backend, and it does not make app-originated network requests.
 
@@ -9,16 +9,18 @@ EncQder is an offline-first Android application. It has no accounts, advertising
 EncQder may store the following on the device:
 
 - QR payloads that you generate, scan, or import
-- User-provided labels
+- User-provided labels and pinned status
 - Creation timestamps and whether an item was generated, scanned, or imported
 - QR content type and UPI suggestion preferences
 - The selected light, dark, or system theme preference
 
-History is plaintext JSON in the app-private documents directory. It is protected by Android's app sandbox and any device-level protections, but it is not separately encrypted by EncQder.
+History starts as plaintext JSON in the app-private documents directory. Turning on Encrypt history protects local history and recovery files with AES-GCM using a key held in Android secure storage. The app can read this content while open. Turning off encryption writes plain JSON again. Previously exported files are independent of this setting.
+
+Normal scans require you to tap Save. Private scan hides the save action. Batch mode automatically saves camera detections until you switch modes or leave the scanner. Wi-Fi previews hide credentials, but the actual QR image, copied payload and exported files can contain the password.
 
 ## Camera and images
 
-Camera access is used only while scanning QR codes. Camera frames are analyzed on-device and are not uploaded by EncQder. Images selected through Android's system picker are also analyzed on-device. EncQder does not retain the source camera frame or selected image as part of history.
+Camera access is used only while scanning QR codes. Camera frames are analyzed on-device and are not uploaded by EncQder. Images selected through Android's system picker are also analyzed on-device. Images shared into EncQder may be copied temporarily into its private cache for decoding. EncQder does not retain the source camera frame or selected image as part of history.
 
 ## User-initiated sharing and external apps
 
@@ -33,9 +35,11 @@ Once content is handed to another app or saved outside EncQder's private directo
 
 ## Backup and retention
 
-Android cloud backup is disabled for EncQder. Uninstalling the app or clearing its data normally removes app-private history and preferences. Manual JSON backups and gallery images remain wherever the user saved them and must be deleted separately.
+Android cloud backup is disabled for EncQder. Uninstalling the app or clearing its data normally removes app-private history and preferences. Manual backups and gallery images remain wherever the user saved them and must be deleted separately.
 
-History can be deleted inside EncQder. A corrupt history file may be quarantined in the app-private directory to support recovery; it remains local and is removed when app data is cleared or the app is uninstalled.
+An encrypted backup uses a password you choose. You need that password to restore it, including on another device. Plain JSON exports include the saved content without encryption.
+
+History can be deleted inside EncQder. A previous version can remain in the local recovery copy after individual deletions. Delete all history removes local recovery copies. A corrupt history file may be quarantined in the app-private directory to support recovery; it remains local and is removed when app data is cleared or the app is uninstalled.
 
 ## Android permissions
 

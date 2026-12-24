@@ -44,18 +44,86 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Future<String?> _password({required bool exporting}) {
+    var password = '';
+    var confirmation = '';
+    return showDialog<String>(
+      context: context,
+      builder: (dialog) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          scrollable: true,
+          title: Text(exporting ? 'Protect backup' : 'Unlock backup'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (exporting)
+                const Text(
+                  'Keep the password somewhere safe. It cannot be recovered. Plain JSON exposes all saved content, including Wi-Fi passwords.',
+                ),
+              TextField(
+                obscureText: true,
+                autocorrect: false,
+                enableSuggestions: false,
+                decoration: InputDecoration(
+                  labelText: 'Password',
+                  helperText: exporting ? 'At least 12 characters' : null,
+                ),
+                onChanged: (v) => update(() => password = v),
+              ),
+              if (exporting)
+                TextField(
+                  obscureText: true,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: const InputDecoration(
+                    labelText: 'Repeat password',
+                  ),
+                  onChanged: (v) => update(() => confirmation = v),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog),
+              child: const Text('Cancel'),
+            ),
+            if (exporting && password.isEmpty && confirmation.isEmpty)
+              TextButton(
+                onPressed: () => Navigator.pop(dialog, ''),
+                child: const Text('Export plain JSON'),
+              ),
+            FilledButton(
+              onPressed:
+                  password.isEmpty ||
+                      (exporting &&
+                          (password.length < 12 || confirmation != password))
+                  ? null
+                  : () => Navigator.pop(dialog, password),
+              child: Text(exporting ? 'Encrypt' : 'Unlock'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Future<void> _exportData() async {
     if (widget.historyStore.items.isEmpty) {
       _showMessage('There are no saved QR codes to export.');
       return;
     }
 
+    final password = await _password(exporting: true);
+    if (!mounted || password == null) return;
     await _runDataAction('Creating backup…', () async {
       final directory = await getTemporaryDirectory();
       await widget.backupService.clearTemporaryExports(directory);
       File? file;
       try {
-        file = await widget.backupService.exportToDirectory(directory);
+        file = await widget.backupService.exportToDirectory(
+          directory,
+          password: password.isEmpty ? null : password,
+        );
         await SharePlus.instance.share(
           ShareParams(
             files: [XFile(file.path)],
@@ -72,7 +140,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Future<void> _importData() async {
     const typeGroup = selector.XTypeGroup(
       label: 'EncQder backups',
-      extensions: <String>['json', 'zip'],
+      extensions: <String>['json', 'zip', 'encqder'],
+      mimeTypes: ['*/*'],
     );
     final selector.XFile? selected;
     try {
@@ -88,7 +157,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
     ImportSummary? summary;
     final succeeded = await _runDataAction('Importing backup…', () async {
-      summary = await widget.backupService.importFile(File(selectedPath));
+      try {
+        summary = await widget.backupService.importFile(File(selectedPath));
+      } on BackupPasswordRequired {
+        if (!mounted) return;
+        final password = await _password(exporting: false);
+        if (password != null) {
+          summary = await widget.backupService.importFile(
+            File(selectedPath),
+            password: password,
+          );
+        }
+      }
     });
     if (!succeeded || !mounted || summary == null) return;
 
@@ -267,11 +347,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 32),
           const _SectionTitle('Data management'),
+          ListenableBuilder(
+            listenable: widget.historyStore,
+            builder: (context, _) => SwitchListTile(
+              title: const Text('Encrypt history'),
+              subtitle: const Text(
+                'Uses a key on this device. Export a backup before uninstalling or changing phones.',
+              ),
+              value: widget.historyStore.encrypted,
+              onChanged: _busy || !widget.historyStore.isInitialized
+                  ? null
+                  : (value) => _runDataAction(
+                      'Updating history…',
+                      () => widget.historyStore.setEncryption(value),
+                    ),
+            ),
+          ),
           const SizedBox(height: 12),
           _SettingsActionCard(
             key: const ValueKey('export-data'),
             title: 'Export backup',
-            subtitle: 'Share a versioned JSON copy of your saved QR codes',
+            subtitle: 'Share an encrypted backup or plain JSON',
             icon: Icons.share_rounded,
             onTap: _busy ? null : _exportData,
           ),
@@ -279,7 +375,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _SettingsActionCard(
             key: const ValueKey('import-data'),
             title: 'Import backup',
-            subtitle: 'Restore an EncQder JSON or legacy ZIP backup',
+            subtitle: 'Restore an encrypted, JSON or legacy ZIP backup',
             icon: Icons.file_download_outlined,
             onTap: _busy ? null : _importData,
           ),
@@ -323,7 +419,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 const ListTile(
                   leading: Icon(Icons.qr_code_2_rounded),
                   title: Text('EncQder'),
-                  subtitle: Text('Version 1.1.0 (8) · Android'),
+                  subtitle: Text('Version 1.2.0 (9) · Android'),
                 ),
                 const Divider(height: 1),
                 ListTile(

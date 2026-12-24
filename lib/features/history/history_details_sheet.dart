@@ -8,6 +8,7 @@ import '../../shared/qr/collapsible_payload_text.dart';
 import '../../shared/qr/payload_actions.dart';
 import '../../shared/qr/qr_display.dart';
 import '../../shared/qr/qr_share_sheet.dart';
+import '../../shared/qr/qr_style.dart';
 
 Future<void> showHistoryDetails(
   BuildContext context, {
@@ -21,7 +22,7 @@ Future<void> showHistoryDetails(
     showDragHandle: true,
     builder: (_) =>
         HistoryDetailsSheet(initialItem: item, historyStore: historyStore),
-  );
+  ).whenComplete(QrStyle.clear);
 }
 
 class HistoryDetailsSheet extends StatefulWidget {
@@ -60,8 +61,44 @@ class _HistoryDetailsSheetState extends State<HistoryDetailsSheet> {
     return showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
+      useSafeArea: true,
       builder: (_) => QrShareSheet(item: item),
     );
+  }
+
+  Future<void> _edit(QrItem item) async {
+    var data = item.data;
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        scrollable: true,
+        title: const Text('Edit QR content'),
+        content: TextFormField(
+          initialValue: data,
+          maxLines: 5,
+          onChanged: (v) => data = v,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialog),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialog, data),
+            child: const Text('Update'),
+          ),
+        ],
+      ),
+    );
+    if (result == null || !mounted) return;
+    await _run(() async {
+      if (result.trim().isEmpty) {
+        throw const FormatException('Enter QR content.');
+      }
+      QrStyle.encode(result);
+      await widget.historyStore.changeItem(item.id, data: result);
+    });
   }
 
   Future<void> _rename(QrItem item) async {
@@ -222,6 +259,7 @@ class _HistoryDetailsSheetState extends State<HistoryDetailsSheet> {
                   borderRadius: BorderRadius.circular(16),
                 ),
                 child: CollapsiblePayloadText(
+                  key: ValueKey(item.data),
                   data: item.data,
                   style: Theme.of(context).textTheme.bodyMedium,
                 ),
@@ -232,6 +270,25 @@ class _HistoryDetailsSheetState extends State<HistoryDetailsSheet> {
                 runSpacing: 12,
                 alignment: WrapAlignment.center,
                 children: [
+                  IconButton(
+                    tooltip: item.pinned ? 'Unpin' : 'Pin',
+                    onPressed: _busy
+                        ? null
+                        : () => _run(
+                            () => widget.historyStore.changeItem(
+                              item.id,
+                              pinned: !item.pinned,
+                            ),
+                          ),
+                    icon: Icon(
+                      item.pinned ? Icons.push_pin : Icons.push_pin_outlined,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Edit QR content',
+                    onPressed: _busy ? null : () => _edit(item),
+                    icon: const Icon(Icons.edit_note),
+                  ),
                   OutlinedButton.icon(
                     onPressed: _busy ? null : () => _copy(item),
                     icon: const Icon(Icons.copy_rounded),

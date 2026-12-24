@@ -2,24 +2,25 @@
 
 # EncQder
 
-EncQder is a private, offline-first QR code scanner and generator for Android. It creates text, Wi-Fi, and UPI QR codes, scans with the camera or an image, and keeps an on-device history in a Material 3 interface.
+EncQder scans and creates QR codes offline on Android 7.0 and later. It needs no account and has no ads or analytics.
 
-## Features
+[Download the latest APK](https://github.com/NONAN23x/EncQder/releases/latest) · [Privacy](PRIVACY.md) · [Build and sign](docs/ANDROID_RELEASE.md)
 
-- Create QR codes for text and URLs, Wi-Fi credentials, and UPI payments.
-- Scan with the camera or choose an image from Android's system picker.
-- Keep, label, filter, share, and delete generated or scanned codes.
-- Import legacy EncQder ZIP backups and export versioned JSON backups.
-- Follow the Android system theme and Material You dynamic colors.
-- Work without accounts, ads, analytics, tracking, or app-originated network requests.
+## Using EncQder
 
-## Privacy and storage
+**Scan** with the camera or share an image from another app. Private mode hides the save action. Batch mode saves each distinct camera scan until you leave the scanner or switch modes.
 
-History is stored as plaintext JSON in EncQder's app-private documents directory. Android's app sandbox restricts other apps from reading it, but EncQder does not add application-level encryption. Android cloud backup is disabled because QR history may contain sensitive content such as Wi-Fi credentials.
+**Create** a code for text, a link, Wi-Fi access or a UPI payment. Preview it as you type, choose colors, add a PNG logo and export a PNG or SVG. EncQder checks a PNG rendering with the Android decoder before sharing.
 
-Uninstalling EncQder normally removes its app-private data. Export a manual JSON backup before uninstalling, clearing app data, or moving devices. Imports and exports are always initiated by the user.
+**Find saved codes** by label, content, type or date. Pin favorites for quick access from the home screen widget. Swipe to remove a code and tap Undo to restore it.
 
-Camera frames and chosen images are processed on-device. Opening a web or UPI link, sharing content, or saving an export hands that content to the Android app selected by the user. See [PRIVACY.md](PRIVACY.md) for the full data-handling description.
+## Moving to another phone
+
+History stays on your device. Turn on **Settings → Encrypt history** to protect the local files. Android cloud backup is disabled.
+
+Before uninstalling, clearing data or changing phones, export a backup from Settings. An encrypted `.encqder` backup needs a password of at least 12 characters. Keep it safe. There is no password reset. Plain JSON includes any saved Wi-Fi passwords.
+
+Import accepts encrypted backups, JSON and legacy ZIP files. Each backup is limited to 10,000 entries and 10 MiB of JSON.
 
 ## Requirements
 
@@ -37,7 +38,7 @@ flutter pub get
 flutter run
 ```
 
-Run the same checks used by CI:
+Run the local checks with the following commands.
 
 ```bash
 dart format --output=none --set-exit-if-changed .
@@ -50,31 +51,8 @@ cd android
 
 Flutter creates the local Gradle wrapper as part of the Android build, so run the APK build before invoking `./gradlew` in a fresh checkout.
 
-## Project structure
+See the [roadmap](ROADMAP.md) for upcoming work and the [release history](https://github.com/NONAN23x/EncQder/releases) for changes.
 
-```text
-lib/
-  app/       App startup, theme, and navigation
-  data/      Durable history and backup services
-  domain/    Typed QR models and payload codecs
-  features/  Create, scan, history, and settings UI
-  shared/    Reusable QR presentation and actions
-```
+## License
 
-The app deliberately uses constructor injection and `ChangeNotifier` rather than a state-management framework. Payload parsing and persistence live outside widgets so they can be tested as pure behavior.
-
-## Key dependencies
-
-| Package | Purpose |
-|---|---|
-| `pretty_qr_code` | QR rendering |
-| `mobile_scanner` | Camera and image QR scanning |
-| `file_selector` | Android system file selection |
-| `path_provider` | App-private file locations |
-| `shared_preferences` | Theme preference and legacy history migration |
-| `dynamic_color` | Material You colors |
-| `share_plus` | Android share sheet |
-
-For Android release and signing instructions, see [docs/ANDROID_RELEASE.md](docs/ANDROID_RELEASE.md). Current and planned work is tracked in [ROADMAP.md](ROADMAP.md).
-
-No open-source license has been selected. Copyright remains with the repository owner unless a license is added later.
+No open-source license has been selected. Copyright remains with the repository owner.

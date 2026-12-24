@@ -1,0 +1,1 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android" android:minWidth="110dp" android:minHeight="60dp" android:initialLayout="@layout/pinned" android:updatePeriodMillis="0" android:widgetCategory="home_screen" />

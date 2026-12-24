@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:cryptography/cryptography.dart';
+import 'protection.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
@@ -215,6 +217,46 @@ final class HistoryStore extends ChangeNotifier {
 
   List<QrItem> _items = const <QrItem>[];
   Future<void> _operationTail = Future<void>.value();
+  SecretKey? _key;
+  bool get encrypted => _key != null;
+
+  Future<void> setEncryption(bool enabled) async {
+    await initialize();
+    await _serializedMutation(() async {
+      if (enabled == encrypted) return;
+      final nextKey = enabled ? await Protection.deviceKey(create: true) : null;
+      if (nextKey != null) {
+        await for (final file in directory.list(followLinks: false)) {
+          if (file is! File ||
+              !_basename(file.path).startsWith('encqder_history.corrupt-')) {
+            continue;
+          }
+          final bytes = await file.readAsBytes();
+          if (!Protection.matches(bytes, Protection.local)) {
+            await _fileWriter(
+              _backupTemporaryFile,
+              await Protection.seal(bytes, nextKey),
+            );
+            await _backupTemporaryFile.rename(file.path);
+          }
+        }
+        final prefs = await _preferencesProvider();
+        if (prefs.containsKey(legacyPreferencesKey)) {
+          await prefs.remove(legacyPreferencesKey);
+        }
+      }
+      final previous = _key;
+      _key = nextKey;
+      try {
+        await _persistItems(_items, replaceBackup: true);
+      } catch (_) {
+        _key = previous;
+        rethrow;
+      }
+      notifyListeners();
+    });
+  }
+
   bool _initialized = false;
   Object? _lastError;
   StackTrace? _lastStackTrace;
@@ -294,7 +336,10 @@ final class HistoryStore extends ChangeNotifier {
           createdAt: now,
           origin: origin,
           kind: kind,
-          label: explicitLabel ?? _nextDefaultLabel(kind, next),
+          label:
+              explicitLabel ??
+              _suggestLabel(data) ??
+              _nextDefaultLabel(kind, next),
         );
       }
 
@@ -302,6 +347,24 @@ final class HistoryStore extends ChangeNotifier {
       next.insert(0, saved);
       await _commit(next);
       return saved;
+    });
+  }
+
+  Future<void> changeItem(String id, {String? data, bool? pinned}) async {
+    await initialize();
+    await _serializedMutation(() async {
+      final next = List<QrItem>.of(_items);
+      final index = next.indexWhere((e) => e.id == id);
+      if (index < 0) return;
+      if (data != null && next.any((e) => e.id != id && e.data == data)) {
+        throw const FormatException('This code is already saved.');
+      }
+      next[index] = next[index].copyWith(
+        data: data,
+        kind: data == null ? null : QrPayloadCodec.classify(data).kind,
+        pinned: pinned,
+      );
+      await _commit(next);
     });
   }
 
@@ -494,8 +557,15 @@ final class HistoryStore extends ChangeNotifier {
   }
 
   Future<DecodedHistoryDocument> _readDocument(File file) async {
-    final source = await file.readAsString();
-    return HistoryDocumentCodec.decode(source);
+    final bytes = await file.readAsBytes();
+    final key = Protection.matches(bytes, Protection.local)
+        ? await Protection.deviceKey(create: false)
+        : null;
+    final decoded = HistoryDocumentCodec.decode(
+      utf8.decode(key == null ? bytes : await Protection.open(bytes, key)),
+    );
+    _key = key;
+    return decoded;
   }
 
   Future<void> _commit(List<QrItem> next) async {
@@ -512,18 +582,29 @@ final class HistoryStore extends ChangeNotifier {
   Future<void> _persistItems(
     Iterable<QrItem> items, {
     bool preservePrevious = true,
+    bool replaceBackup = false,
   }) async {
     final encoded = HistoryDocumentCodec.encode(items, generatedAt: _clock());
-    final bytes = utf8.encode(encoded);
+    final clear = utf8.encode(encoded);
+    final bytes = _key == null ? clear : await Protection.seal(clear, _key!);
 
     await _fileWriter(_temporaryFile, bytes);
-    HistoryDocumentCodec.decode(await _temporaryFile.readAsString());
-
-    if (preservePrevious && await _primaryFile.exists()) {
-      // Never bless a damaged primary file as the known-good backup.
-      HistoryDocumentCodec.decode(await _primaryFile.readAsString());
-      await _fileWriter(_backupTemporaryFile, await _primaryFile.readAsBytes());
-      HistoryDocumentCodec.decode(await _backupTemporaryFile.readAsString());
+    if (!listEquals(bytes, await _temporaryFile.readAsBytes())) {
+      throw const FormatException('History write failed verification.');
+    }
+    if (replaceBackup || (preservePrevious && await _primaryFile.exists())) {
+      final backup = replaceBackup ? bytes : await _primaryFile.readAsBytes();
+      if (!replaceBackup) {
+        if (_key == null) {
+          HistoryDocumentCodec.decode(utf8.decode(backup));
+        } else {
+          await Protection.open(backup, _key!);
+        }
+      }
+      await _fileWriter(_backupTemporaryFile, backup);
+      if (!listEquals(backup, await _backupTemporaryFile.readAsBytes())) {
+        throw const FormatException('Backup write failed verification.');
+      }
       await _backupTemporaryFile.rename(_backupFile.path);
     }
 
@@ -605,6 +686,18 @@ final class HistoryStore extends ChangeNotifier {
       }
     }
     throw StateError('The QR item id factory did not produce a unique id.');
+  }
+
+  String? _suggestLabel(String data) {
+    final parsed = QrPayloadCodec.classify(data);
+    final name =
+        parsed.wifi?.ssid ?? parsed.upi?.payeeAddress ?? parsed.webUri?.host;
+    if (name == null ||
+        name.isEmpty ||
+        name.runes.length > maximumQrLabelCharacters) {
+      return null;
+    }
+    return name;
   }
 
   String _nextDefaultLabel(QrKind kind, Iterable<QrItem> items) {

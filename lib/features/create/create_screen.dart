@@ -9,8 +9,9 @@ import '../../shared/qr/qr_style.dart';
 import 'create_forms.dart';
 
 class CreateScreen extends StatefulWidget {
-  const CreateScreen({super.key, required this.historyStore});
+  const CreateScreen({super.key, this.sharedText, required this.historyStore});
 
+  final String? sharedText;
   final HistoryStore historyStore;
 
   @override
@@ -19,7 +20,12 @@ class CreateScreen extends StatefulWidget {
 
 class _CreateScreenState extends State<CreateScreen>
     with AutomaticKeepAliveClientMixin {
-  int? _openSection;
+  late int? _openSection = widget.sharedText == null ? null : 0;
+  @override
+  void didUpdateWidget(CreateScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.sharedText != oldWidget.sharedText) _openSection = 0;
+  }
 
   @override
   bool get wantKeepAlive => true;
@@ -57,7 +63,7 @@ class _CreateScreenState extends State<CreateScreen>
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
-                content: Text('Saved to Home!'),
+                content: Text('Saved to history.'),
                 behavior: SnackBarBehavior.floating,
               ),
             );
@@ -65,6 +71,7 @@ class _CreateScreenState extends State<CreateScreen>
         },
       ),
     );
+    QrStyle.clear();
   }
 
   @override
@@ -89,7 +96,11 @@ class _CreateScreenState extends State<CreateScreen>
                       onTap: () => setState(
                         () => _openSection = _openSection == 0 ? null : 0,
                       ),
-                      child: TextQrForm(onPreview: _showPreview),
+                      child: TextQrForm(
+                        key: ValueKey(widget.sharedText),
+                        initial: widget.sharedText,
+                        onPreview: _showPreview,
+                      ),
                     ),
                     _CreateSection(
                       title: 'Wi-Fi Network',
@@ -318,6 +329,8 @@ class _PreviewSheetState extends State<_PreviewSheet> {
                   onPressed: () => showModalBottomSheet<void>(
                     context: context,
                     showDragHandle: true,
+                    isScrollControlled: true,
+                    useSafeArea: true,
                     builder: (_) => QrShareSheet(item: widget.item),
                   ),
                   icon: const Icon(Icons.share_rounded),

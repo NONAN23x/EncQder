@@ -91,6 +91,43 @@ void main() {
     expect(saved, [('hello from camera', QrKind.text, QrOrigin.scanned)]);
   });
 
+  testWidgets('private mode hides saving and batch mode deduplicates', (
+    tester,
+  ) async {
+    final scanner = FakeScanner();
+    final saved = <String>[];
+    await setLifecycle(tester, AppLifecycleState.resumed);
+    await pumpScreen(
+      tester,
+      scanner: scanner,
+      active: true,
+      onSave: (data, _, _) async => saved.add(data),
+    );
+    Future<void> select(String text) async {
+      await tester.tap(find.byTooltip('Scan mode'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.textContaining(text));
+      await tester.pumpAndSettle();
+    }
+
+    await select('disable saving');
+    final result = scanner.detect('test');
+    await tester.pumpAndSettle();
+    expect(find.text('Save'), findsNothing);
+    Navigator.of(tester.element(find.text('Scanned content'))).pop();
+    await tester.pumpAndSettle();
+    await result;
+    await select('automatically save');
+    expect(find.text('Saved · 0'), findsOneWidget);
+    for (final value in ['one', 'one', 'two']) {
+      final pending = scanner.detect(value);
+      await tester.pump();
+      await pending;
+    }
+    expect(saved, ['one', 'two']);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('shows retry UI when camera start fails and recovers', (
     tester,
   ) async {

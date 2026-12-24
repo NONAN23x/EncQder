@@ -85,6 +85,7 @@ final class QrItem {
     required this.kind,
     this.origin = QrOrigin.generated,
     this.label = '',
+    this.pinned = false,
     this.hiddenFromUpiSuggestions = false,
   }) : createdAt = createdAt.toUtc();
 
@@ -147,6 +148,7 @@ final class QrItem {
       createdAt: createdAt,
       origin: origin ?? QrOrigin.generated,
       kind: kind ?? QrKind.text,
+      pinned: json["pinned"] == true,
       label: labelValue as String? ?? '',
       hiddenFromUpiSuggestions: hiddenValue as bool? ?? false,
     );
@@ -158,6 +160,7 @@ final class QrItem {
   final QrOrigin origin;
   final QrKind kind;
   final String label;
+  final bool pinned;
   final bool hiddenFromUpiSuggestions;
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -167,6 +170,7 @@ final class QrItem {
     'origin': origin.wireName,
     'kind': kind.wireName,
     'label': label,
+    if (pinned) 'pinned': true,
     'hiddenFromUpiSuggestions': hiddenFromUpiSuggestions,
   };
 
@@ -177,6 +181,7 @@ final class QrItem {
     QrOrigin? origin,
     QrKind? kind,
     String? label,
+    bool? pinned,
     bool? hiddenFromUpiSuggestions,
   }) {
     return QrItem(
@@ -185,6 +190,7 @@ final class QrItem {
       createdAt: createdAt ?? this.createdAt,
       origin: origin ?? this.origin,
       kind: kind ?? this.kind,
+      pinned: pinned ?? this.pinned,
       label: label ?? this.label,
       hiddenFromUpiSuggestions:
           hiddenFromUpiSuggestions ?? this.hiddenFromUpiSuggestions,
@@ -200,6 +206,7 @@ final class QrItem {
             other.createdAt == createdAt &&
             other.origin == origin &&
             other.kind == kind &&
+            other.pinned == pinned &&
             other.label == label &&
             other.hiddenFromUpiSuggestions == hiddenFromUpiSuggestions;
   }
@@ -212,6 +219,7 @@ final class QrItem {
     origin,
     kind,
     label,
+    pinned,
     hiddenFromUpiSuggestions,
   );
 

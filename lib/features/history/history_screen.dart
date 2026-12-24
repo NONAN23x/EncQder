@@ -1,3 +1,4 @@
+import '../../domain/qr_payload_codec.dart';
 import 'package:flutter/material.dart';
 import 'dart:math' as math;
 
@@ -14,11 +15,13 @@ enum HistoryPeriod { all, day, month, year }
 class HistoryScreen extends StatefulWidget {
   const HistoryScreen({
     super.key,
+    this.pinnedRequest = 0,
     required this.historyStore,
     required this.backupService,
     required this.themeController,
   });
 
+  final int pinnedRequest;
   final HistoryStore historyStore;
   final BackupService backupService;
   final ThemeController themeController;
@@ -32,6 +35,67 @@ class _HistoryScreenState extends State<HistoryScreen>
   final GlobalKey _settingsButtonKey = GlobalKey();
   HistoryPeriod _period = HistoryPeriod.all;
   DateTime? _filterDate;
+  String _query = '';
+  bool _searching = false;
+  late String _type = widget.pinnedRequest == 0 ? 'All types' : 'Pinned';
+  @override
+  void didUpdateWidget(HistoryScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.pinnedRequest != widget.pinnedRequest) {
+      _type = 'Pinned';
+      _query = '';
+      _searching = false;
+      _period = HistoryPeriod.all;
+      _filterDate = null;
+    }
+  }
+
+  String _group(QrItem item) {
+    final hindi = Localizations.localeOf(context).languageCode == 'hi';
+    if (item.pinned) return hindi ? 'पिन किए गए' : 'Pinned';
+    final date = item.createdAt.toLocal();
+    final now = DateTime.now();
+    if (DateUtils.isSameDay(date, now)) return hindi ? 'आज' : 'Today';
+    if (DateUtils.isSameDay(date, DateTime(now.year, now.month, now.day - 1))) {
+      return hindi ? 'कल' : 'Yesterday';
+    }
+    return MaterialLocalizations.of(context).formatMonthYear(date);
+  }
+
+  Future<void> _swipe(QrItem item) async {
+    try {
+      await widget.historyStore.removeItem(item.id);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..clearSnackBars()
+        ..showSnackBar(
+          SnackBar(
+            content: const Text('Code removed'),
+            action: SnackBarAction(
+              label: 'Undo',
+              onPressed: () async {
+                try {
+                  await widget.historyStore.mergeItems([item]);
+                } catch (_) {
+                  if (mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(content: Text('Could not restore code.')),
+                    );
+                  }
+                }
+              },
+            ),
+          ),
+        );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Could not remove code.')));
+      }
+    }
+  }
+
   bool _oldestFirst = false;
 
   @override
@@ -39,6 +103,22 @@ class _HistoryScreenState extends State<HistoryScreen>
 
   List<QrItem> _visibleItems() {
     final items = widget.historyStore.items.where((item) {
+      if (_query.isNotEmpty &&
+          !item.label.toLowerCase().contains(_query) &&
+          !QrPayloadCodec.summary(item.data).toLowerCase().contains(_query)) {
+        return false;
+      }
+      if (_type != 'All types') {
+        final type = switch (item.kind) {
+          QrKind.wifi => 'Wi-Fi',
+          QrKind.upi => 'UPI',
+          QrKind.text =>
+            QrPayloadCodec.parseAllowedWebUri(item.data) == null
+                ? 'Text'
+                : 'Links',
+        };
+        if (_type == 'Pinned' ? !item.pinned : _type != type) return false;
+      }
       final filterDate = _filterDate;
       if (_period == HistoryPeriod.all || filterDate == null) return true;
 
@@ -56,7 +136,9 @@ class _HistoryScreenState extends State<HistoryScreen>
     }).toList();
 
     items.sort(
-      (left, right) => _oldestFirst
+      (left, right) => left.pinned != right.pinned
+          ? (left.pinned ? -1 : 1)
+          : _oldestFirst
           ? left.createdAt.compareTo(right.createdAt)
           : right.createdAt.compareTo(left.createdAt),
     );
@@ -246,8 +328,49 @@ class _HistoryScreenState extends State<HistoryScreen>
     super.build(context);
     return Scaffold(
       appBar: AppBar(
-        title: const Text('EncQder'),
+        title: _searching
+            ? TextField(
+                autofocus: true,
+                decoration: const InputDecoration(hintText: 'Search history'),
+                onChanged: (v) =>
+                    setState(() => _query = v.trim().toLowerCase()),
+              )
+            : Text(_type == 'All types' ? 'EncQder' : _type),
         actions: [
+          IconButton(
+            tooltip: _searching ? 'Close search' : 'Search history',
+            icon: Icon(_searching ? Icons.close : Icons.search),
+            onPressed: () => setState(() {
+              _searching = !_searching;
+              _query = '';
+            }),
+          ),
+          PopupMenuButton<String>(
+            tooltip: 'Filter by type',
+            icon: Icon(
+              Icons.filter_alt_outlined,
+              color: _type == 'All types'
+                  ? null
+                  : Theme.of(context).colorScheme.primary,
+            ),
+            initialValue: _type,
+            onSelected: (v) => setState(() => _type = v),
+            itemBuilder: (_) => [
+              for (final type in [
+                'All types',
+                'Pinned',
+                'Wi-Fi',
+                'UPI',
+                'Links',
+                'Text',
+              ])
+                CheckedPopupMenuItem(
+                  value: type,
+                  checked: type == _type,
+                  child: Text(type),
+                ),
+            ],
+          ),
           IconButton(
             key: const ValueKey('open-settings'),
             tooltip: 'Settings',
@@ -301,6 +424,9 @@ class _HistoryScreenState extends State<HistoryScreen>
                         onClearFilter: allItems.isEmpty
                             ? null
                             : () => setState(() {
+                                _type = 'All types';
+                                _query = '';
+                                _searching = false;
                                 _period = HistoryPeriod.all;
                                 _filterDate = null;
                               }),
@@ -311,15 +437,53 @@ class _HistoryScreenState extends State<HistoryScreen>
                         itemCount: visibleItems.length,
                         itemBuilder: (context, index) {
                           final item = visibleItems[index];
-                          return HistoryCard(
-                            key: ValueKey('history-item-${item.id}'),
-                            item: item,
-                            formattedDate: _formatItemDate(context, item),
-                            onTap: () => showHistoryDetails(
-                              context,
-                              item: item,
-                              historyStore: widget.historyStore,
-                            ),
+                          final group = _group(item);
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (index == 0 ||
+                                  _group(visibleItems[index - 1]) != group)
+                                Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    6,
+                                    6,
+                                    6,
+                                    12,
+                                  ),
+                                  child: Text(
+                                    group,
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.titleSmall,
+                                  ),
+                                ),
+                              Dismissible(
+                                key: ValueKey(item.id),
+                                direction: DismissDirection.endToStart,
+                                background: Container(
+                                  alignment: Alignment.centerRight,
+                                  padding: const EdgeInsets.all(20),
+                                  color: Theme.of(
+                                    context,
+                                  ).colorScheme.errorContainer,
+                                  child: const Icon(Icons.delete_outline),
+                                ),
+                                confirmDismiss: (_) async {
+                                  await _swipe(item);
+                                  return false;
+                                },
+                                child: HistoryCard(
+                                  key: ValueKey('history-item-${item.id}'),
+                                  item: item,
+                                  formattedDate: _formatItemDate(context, item),
+                                  onTap: () => showHistoryDetails(
+                                    context,
+                                    item: item,
+                                    historyStore: widget.historyStore,
+                                  ),
+                                ),
+                              ),
+                            ],
                           );
                         },
                       ),
@@ -543,7 +707,7 @@ class _EmptyHistory extends StatelessWidget {
             const SizedBox(height: 12),
             Text(
               filtered
-                  ? 'Choose another date or clear the filter.'
+                  ? 'Try another search or clear the filters.'
                   : 'Create or scan a QR code, then save it to see it here.',
               textAlign: TextAlign.center,
               style: theme.textTheme.bodyLarge?.copyWith(

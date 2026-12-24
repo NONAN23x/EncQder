@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../domain/qr_models.dart';
+import '../../domain/qr_payload_codec.dart';
 
 class HistoryCard extends StatelessWidget {
   const HistoryCard({
@@ -61,7 +62,7 @@ class HistoryCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        item.data,
+                        QrPayloadCodec.summary(item.data),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodyMedium?.copyWith(
@@ -90,7 +91,7 @@ class HistoryCard extends StatelessWidget {
                 const SizedBox(width: 8),
                 ExcludeSemantics(
                   child: Icon(
-                    Icons.chevron_right_rounded,
+                    item.pinned ? Icons.push_pin : Icons.chevron_right_rounded,
                     color: colors.onSurfaceVariant,
                   ),
                 ),

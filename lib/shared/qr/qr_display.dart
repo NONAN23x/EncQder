@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:pretty_qr_code/pretty_qr_code.dart';
 
@@ -11,7 +12,7 @@ class QrDisplay extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final QrCode encoded;
+    final QrImage encoded;
     try {
       encoded = QrStyle.encode(data);
     } catch (_) {
@@ -58,7 +59,7 @@ class QrDisplay extends StatelessWidget {
             ],
           ),
           child: PrettyQrView(
-            qrImage: QrImage(encoded),
+            qrImage: encoded,
             decoration: QrStyle.decoration(context),
           ),
         ),
@@ -67,37 +68,53 @@ class QrDisplay extends StatelessWidget {
   }
 }
 
-Future<void> showFullscreenQr(BuildContext context, String data) {
-  return showGeneralDialog<void>(
-    context: context,
-    barrierDismissible: true,
-    barrierLabel: 'Dismiss full-screen QR code',
-    barrierColor: Colors.black87,
-    pageBuilder: (dialogContext, _, _) {
-      final screen = MediaQuery.sizeOf(dialogContext);
-      // On phones in portrait this reaches edge to edge; in landscape it stays
-      // fully visible instead of extending below the screen.
-      final codeSize = screen.shortestSide;
-      final encoded = QrStyle.encode(data);
-      return GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => Navigator.of(dialogContext).pop(),
-        child: Semantics(
-          button: true,
-          label: 'Full-screen QR code',
-          hint: 'Tap anywhere to dismiss',
-          child: Center(
-            child: SizedBox(
-              width: codeSize,
-              height: codeSize,
-              child: PrettyQrView(
-                qrImage: QrImage(encoded),
-                decoration: QrStyle.decoration(dialogContext),
+Future<void> showFullscreenQr(BuildContext context, String data) async {
+  const android = MethodChannel('encqder/android');
+  Future<void> brightness(bool on) async {
+    try {
+      await android.invokeMethod<void>('bright', on);
+    } on MissingPluginException {
+      return;
+    } on PlatformException {
+      return;
+    }
+  }
+
+  brightness(true);
+  try {
+    await showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Dismiss full-screen QR code',
+      barrierColor: Colors.black87,
+      pageBuilder: (dialogContext, _, _) {
+        final screen = MediaQuery.sizeOf(dialogContext);
+        // On phones in portrait this reaches edge to edge; in landscape it stays
+        // fully visible instead of extending below the screen.
+        final codeSize = screen.shortestSide;
+        final encoded = QrStyle.encode(data);
+        return GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: () => Navigator.of(dialogContext).pop(),
+          child: Semantics(
+            button: true,
+            label: 'Full-screen QR code',
+            hint: 'Tap anywhere to dismiss',
+            child: Center(
+              child: SizedBox(
+                width: codeSize,
+                height: codeSize,
+                child: PrettyQrView(
+                  qrImage: encoded,
+                  decoration: QrStyle.decoration(dialogContext),
+                ),
               ),
             ),
           ),
-        ),
-      );
-    },
-  );
+        );
+      },
+    );
+  } finally {
+    await brightness(false);
+  }
 }

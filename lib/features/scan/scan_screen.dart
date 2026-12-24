@@ -1,6 +1,5 @@
 import 'dart:async';
-import 'dart:typed_data';
-import 'dart:ui' as ui;
+import 'package:flutter/services.dart';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
@@ -9,6 +8,8 @@ import '../../domain/qr_models.dart';
 import '../../domain/qr_payload_codec.dart';
 import 'scan_result_sheet.dart';
 import 'scanner_boundary.dart';
+
+enum ScanMode { normal, private, batch }
 
 class ScanScreen extends StatefulWidget {
   const ScanScreen({
@@ -44,8 +45,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   Timer? _idleTimer;
   bool _processing = false;
   bool _cameraStarted = false;
-  bool _holdLastFrame = false;
-  Uint8List? _lastFrame;
+  ScanMode _mode = ScanMode.normal;
+  final _batch = <String>{};
+  double _zoom = 0, _initialZoom = 0;
   String? _cameraError;
 
   bool get _shouldRunCamera =>
@@ -66,6 +68,11 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   @override
   void didUpdateWidget(ScanScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+
+    if (!widget.active) {
+      _mode = ScanMode.normal;
+      _batch.clear();
+    }
     if (oldWidget.active != widget.active) _syncCamera();
   }
 
@@ -119,68 +126,114 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _showResult(ScanCapture capture) async {
-    if (_processing) return;
-    setState(() {
-      _processing = true;
-      _lastFrame = capture.image;
-      _holdLastFrame = capture.image != null;
-    });
-    _syncCamera();
-    try {
-      await _cameraOperation;
-      if (!mounted) return;
-      final payload = QrPayloadCodec.classify(capture.data);
-      await showModalBottomSheet<void>(
-        context: context,
-        isScrollControlled: true,
-        showDragHandle: true,
-        barrierColor: Colors.transparent,
-        builder: (context) => ScanResultSheet(
-          payload: payload,
-          onSave: () =>
-              widget.onSave(capture.data, payload.kind, QrOrigin.scanned),
-        ),
-      );
-    } finally {
-      if (mounted) {
-        setState(() => _processing = false);
-        _syncCamera();
-        await _cameraOperation;
-        if (mounted && _lastFrame != null) {
-          setState(() => _holdLastFrame = false);
+    if (!mounted || !_shouldRunCamera) return;
+    if (_mode == ScanMode.batch) {
+      for (final value in [capture.data, ...capture.others]) {
+        if (!mounted || !_shouldRunCamera || _mode != ScanMode.batch) break;
+        if (_batch.contains(value)) continue;
+        setState(() => _batch.add(value));
+        try {
+          await widget.onSave(
+            value,
+            QrPayloadCodec.classify(value).kind,
+            QrOrigin.scanned,
+          );
+          unawaited(HapticFeedback.selectionClick());
+        } catch (_) {
+          if (mounted) {
+            setState(() => _batch.remove(value));
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(content: Text('Code was not saved.')),
+            );
+          }
         }
       }
+      return;
     }
+    await _process(capture: capture);
   }
 
-  Future<void> _pickImage() async {
-    if (_processing) return;
-    final file = await openFile(acceptedTypeGroups: const [_imageTypes]);
-    if (file == null || !mounted) return;
-
+  Future<void> _process({ScanCapture? capture, String? path}) async {
+    if (_processing || !widget.active) return;
     setState(() => _processing = true);
     _syncCamera();
     try {
       await _cameraOperation;
-      final data = await _scanner.analyzeImage(file.path);
-      if (!mounted) return;
-      if (data == null || data.isEmpty) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('No QR code was found in that image.')),
+      if (!mounted || !widget.active) return;
+      String? data = capture?.data;
+      if (capture == null) {
+        path ??= (await openFile(
+          acceptedTypeGroups: const [_imageTypes],
+        ))?.path;
+        if (path == null || !mounted) return;
+        data = await _scanner.analyzeImage(path);
+        if (!mounted || !widget.active) return;
+        if (data == null || data.trim().isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('No QR code was found in that image.'),
+            ),
+          );
+          return;
+        }
+      } else if (capture.others.isNotEmpty) {
+        data = await showModalBottomSheet<String>(
+          context: context,
+          builder: (context) => SafeArea(
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                const ListTile(title: Text('Choose a QR code')),
+                for (final value in [capture.data, ...capture.others])
+                  ListTile(
+                    title: Text(
+                      QrPayloadCodec.summary(value),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    onTap: () => Navigator.pop(context, value),
+                  ),
+              ],
+            ),
+          ),
         );
-        return;
       }
-      final image = await file.readAsBytes();
-      await _showResult(ScanCapture(data: data, image: image));
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not scan that image: $error')),
+      if (!mounted || data == null || !widget.active) return;
+      unawaited(HapticFeedback.selectionClick());
+      final payload = QrPayloadCodec.classify(data);
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        showDragHandle: true,
+        builder: (_) => ScanResultSheet(
+          private: _mode == ScanMode.private,
+          payload: payload,
+          onSave: () =>
+              widget.onSave(payload.rawData, payload.kind, QrOrigin.scanned),
+        ),
       );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not scan this code.')),
+        );
+      }
     } finally {
       if (mounted) {
         setState(() => _processing = false);
         _syncCamera();
+      }
+    }
+  }
+
+  Future<void> _control(Future<void> operation) async {
+    try {
+      await operation;
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Camera control unavailable.')),
+        );
       }
     }
   }
@@ -189,6 +242,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _idleTimer?.cancel();
+    _batch.clear();
     unawaited(_cameraOperation.then((_) => _scanner.dispose()));
     super.dispose();
   }
@@ -196,7 +250,37 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Scan QR')),
+      appBar: AppBar(
+        title: Text(switch (_mode) {
+          ScanMode.normal => 'Scan QR',
+          ScanMode.private => 'Private scan',
+          ScanMode.batch => 'Saved · ${_batch.length}',
+        }),
+        actions: [
+          PopupMenuButton<ScanMode>(
+            tooltip: 'Scan mode',
+            enabled: !_processing,
+            onSelected: (mode) => setState(() {
+              _mode = mode;
+              _batch.clear();
+            }),
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: ScanMode.normal,
+                child: Text('Review each scan'),
+              ),
+              PopupMenuItem(
+                value: ScanMode.private,
+                child: Text('Private · disable saving'),
+              ),
+              PopupMenuItem(
+                value: ScanMode.batch,
+                child: Text('Batch · automatically save scans'),
+              ),
+            ],
+          ),
+        ],
+      ),
       body: Listener(
         onPointerDown: (_) => _markInteraction(),
         child: Stack(
@@ -205,7 +289,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
             LayoutBuilder(
               builder: (context, constraints) {
                 final size = constraints.biggest;
-                final side = size.width * 0.72;
+                final side = (size.width * 0.72).clamp(0.0, size.height * .76);
                 final scanWindow = Rect.fromCenter(
                   center: Offset(size.width / 2, size.height * 0.42),
                   width: side,
@@ -229,53 +313,65 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                     onRetry: _retryCamera,
                   );
                 }
-                return _scanner.buildPreview(
-                  scanWindow: scanWindow,
-                  onDetect: _showResult,
-                  errorBuilder: (context, errorCode) => _CameraErrorView(
-                    errorCode: errorCode,
-                    onRetry: _retryCamera,
-                  ),
-                  overlayBuilder: (context, constraints) => SizedBox.expand(
-                    child: CustomPaint(
-                      painter: _ScannerOverlayPainter(scanWindow),
+                return GestureDetector(
+                  onScaleStart: (_) => _initialZoom = _zoom,
+                  onScaleUpdate: (d) {
+                    if (d.pointerCount < 2) return;
+                    if (_scanner case final MobileScannerBoundary camera) {
+                      _zoom = (_initialZoom + (d.scale - 1) * .4).clamp(
+                        0.0,
+                        1.0,
+                      );
+                      unawaited(_control(camera.zoom(_zoom)));
+                    }
+                  },
+                  child: _scanner.buildPreview(
+                    scanWindow: scanWindow,
+                    onDetect: _showResult,
+                    errorBuilder: (context, errorCode) => _CameraErrorView(
+                      errorCode: errorCode,
+                      onRetry: _retryCamera,
                     ),
+                    overlayBuilder: (context, constraints) =>
+                        TweenAnimationBuilder<double>(
+                          duration: const Duration(milliseconds: 320),
+                          curve: Curves.easeOutCubic,
+                          tween: Tween(begin: 12, end: 0),
+                          builder: (_, inset, _) => SizedBox.expand(
+                            child: CustomPaint(
+                              painter: _ScannerOverlayPainter(
+                                scanWindow.deflate(inset),
+                              ),
+                            ),
+                          ),
+                        ),
                   ),
                 );
               },
             ),
-            if (_lastFrame != null)
-              Positioned.fill(
-                child: IgnorePointer(
-                  child: AnimatedOpacity(
-                    opacity: _holdLastFrame ? 1 : 0,
-                    duration: const Duration(milliseconds: 420),
-                    curve: Curves.easeOutCubic,
-                    onEnd: () {
-                      if (mounted && !_holdLastFrame) {
-                        setState(() => _lastFrame = null);
-                      }
-                    },
-                    child: ImageFiltered(
-                      imageFilter: ui.ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-                      child: Image.memory(
-                        _lastFrame!,
-                        fit: BoxFit.cover,
-                        gaplessPlayback: true,
-                        errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
+            if (_processing) const ColoredBox(color: Colors.black87),
             Positioned(
               left: 24,
               right: 24,
               bottom: 24,
-              child: FilledButton.tonalIcon(
-                onPressed: _processing ? null : _pickImage,
-                icon: const Icon(Icons.photo_library_rounded),
-                label: const Text('Scan from gallery'),
+              child: Row(
+                children: [
+                  if (_scanner case final MobileScannerBoundary camera)
+                    IconButton.filledTonal(
+                      tooltip: 'Toggle flashlight',
+                      onPressed: _processing
+                          ? null
+                          : () => _control(camera.torch()),
+                      icon: const Icon(Icons.flashlight_on_outlined),
+                    ),
+                  Expanded(
+                    child: FilledButton.tonalIcon(
+                      onPressed: _processing ? null : () => _process(),
+                      icon: const Icon(Icons.photo_library_rounded),
+                      label: const Text('Scan from gallery'),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],

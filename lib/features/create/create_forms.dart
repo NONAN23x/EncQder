@@ -1,14 +1,20 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../domain/qr_models.dart';
 import '../../domain/qr_payload_codec.dart';
+import '../../shared/qr/qr_display.dart';
+import '../../shared/qr/qr_style.dart';
 
 typedef QrPreviewCallback = void Function(String data, QrKind kind);
 
 class TextQrForm extends StatefulWidget {
-  const TextQrForm({super.key, required this.onPreview});
+  const TextQrForm({super.key, this.initial, required this.onPreview});
 
+  final String? initial;
   final QrPreviewCallback onPreview;
 
   @override
@@ -16,7 +22,7 @@ class TextQrForm extends StatefulWidget {
 }
 
 class _TextQrFormState extends State<TextQrForm> {
-  final _controller = TextEditingController();
+  late final _controller = TextEditingController(text: widget.initial);
 
   @override
   void dispose() {
@@ -26,6 +32,8 @@ class _TextQrFormState extends State<TextQrForm> {
 
   @override
   Widget build(BuildContext context) {
+    final bytes = utf8.encode(_controller.text).length;
+    final valid = bytes <= 2953 && _controller.text.trim().isNotEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -33,21 +41,26 @@ class _TextQrFormState extends State<TextQrForm> {
           controller: _controller,
           minLines: 3,
           maxLines: 7,
-          maxLength: 16384,
+
           onChanged: (_) => setState(() {}),
-          decoration: const InputDecoration(
+          decoration: InputDecoration(
+            counterText: '$bytes / 2953 bytes',
+            errorText: bytes > 2953
+                ? 'Shorten the text to fit one QR code.'
+                : null,
             labelText: 'Text or URL',
             alignLabelWithHint: true,
           ),
         ),
         const SizedBox(height: 12),
         FilledButton.icon(
-          onPressed: _controller.text.trim().isEmpty
+          onPressed: !valid
               ? null
-              : () => widget.onPreview(_controller.text.trim(), QrKind.text),
+              : () => widget.onPreview(_controller.text, QrKind.text),
           icon: const Icon(Icons.qr_code_rounded),
           label: const Text('Preview QR code'),
         ),
+        if (valid) _Live(data: _controller.text),
       ],
     );
   }
@@ -75,14 +88,26 @@ class _WifiQrFormState extends State<WifiQrForm> {
     super.dispose();
   }
 
+  String _encoded() {
+    final payload = WifiPayload(
+      ssid: _ssid.text,
+      password: _security == WifiSecurity.open ? null : _password.text,
+      security: _security,
+    );
+    return QrPayloadCodec.encodeWifi(payload);
+  }
+
+  String? _liveData() {
+    try {
+      return _encoded();
+    } on ArgumentError {
+      return null;
+    }
+  }
+
   void _preview() {
     try {
-      final payload = WifiPayload(
-        ssid: _ssid.text.trim(),
-        password: _security == WifiSecurity.open ? null : _password.text,
-        security: _security,
-      );
-      final encoded = QrPayloadCodec.encodeWifi(payload);
+      final encoded = _encoded();
       setState(() => _error = null);
       widget.onPreview(encoded, QrKind.wifi);
     } on ArgumentError catch (error) {
@@ -122,6 +147,7 @@ class _WifiQrFormState extends State<WifiQrForm> {
           const SizedBox(height: 12),
           TextField(
             controller: _password,
+            onChanged: (_) => setState(() => _error = null),
             obscureText: true,
             maxLength: 512,
             decoration: InputDecoration(
@@ -144,6 +170,7 @@ class _WifiQrFormState extends State<WifiQrForm> {
           icon: const Icon(Icons.qr_code_rounded),
           label: const Text('Preview Wi-Fi QR code'),
         ),
+        if (_liveData() case final data?) _Live(data: data),
       ],
     );
   }
@@ -194,15 +221,27 @@ class _UpiQrFormState extends State<UpiQrForm> {
     setState(() => _error = null);
   }
 
+  String _encoded() {
+    final payload = UpiPayload(
+      payeeAddress: _vpa.text.trim(),
+      payeeName: _name.text.trim().isEmpty ? null : _name.text.trim(),
+      amount: _amount.text.trim().isEmpty ? null : _amount.text.trim(),
+      transactionNote: _note.text.trim().isEmpty ? null : _note.text.trim(),
+    );
+    return QrPayloadCodec.encodeUpi(payload);
+  }
+
+  String? _liveData() {
+    try {
+      return _encoded();
+    } on ArgumentError {
+      return null;
+    }
+  }
+
   void _preview() {
     try {
-      final payload = UpiPayload(
-        payeeAddress: _vpa.text.trim(),
-        payeeName: _name.text.trim().isEmpty ? null : _name.text.trim(),
-        amount: _amount.text.trim().isEmpty ? null : _amount.text.trim(),
-        transactionNote: _note.text.trim().isEmpty ? null : _note.text.trim(),
-      );
-      final encoded = QrPayloadCodec.encodeUpi(payload);
+      final encoded = _encoded();
       setState(() => _error = null);
       widget.onPreview(encoded, QrKind.upi);
     } on ArgumentError catch (error) {
@@ -275,12 +314,14 @@ class _UpiQrFormState extends State<UpiQrForm> {
         const SizedBox(height: 12),
         TextField(
           controller: _name,
+          onChanged: (_) => setState(() => _error = null),
           maxLength: 80,
           decoration: const InputDecoration(labelText: 'Payee name (optional)'),
         ),
         const SizedBox(height: 12),
         TextField(
           controller: _amount,
+          onChanged: (_) => setState(() => _error = null),
           keyboardType: const TextInputType.numberWithOptions(decimal: true),
           inputFormatters: [
             FilteringTextInputFormatter.allow(RegExp(r'^\d*(?:\.\d{0,2})?')),
@@ -293,6 +334,7 @@ class _UpiQrFormState extends State<UpiQrForm> {
         const SizedBox(height: 12),
         TextField(
           controller: _note,
+          onChanged: (_) => setState(() => _error = null),
           maxLength: 120,
           decoration: const InputDecoration(labelText: 'Note (optional)'),
         ),
@@ -302,7 +344,55 @@ class _UpiQrFormState extends State<UpiQrForm> {
           icon: const Icon(Icons.qr_code_rounded),
           label: const Text('Preview payment QR code'),
         ),
+        if (_liveData() case final data?) _Live(data: data),
       ],
     );
   }
+}
+
+class _Live extends StatefulWidget {
+  const _Live({required this.data});
+  final String data;
+  @override
+  State<_Live> createState() => _LiveState();
+}
+
+class _LiveState extends State<_Live> {
+  Timer? timer;
+  String? value;
+  @override
+  void initState() {
+    super.initState();
+    schedule();
+  }
+
+  @override
+  void didUpdateWidget(_Live oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.data != widget.data) schedule();
+  }
+
+  void schedule() {
+    timer?.cancel();
+    value = null;
+    timer = Timer(
+      const Duration(milliseconds: 300),
+      () => setState(() => value = widget.data),
+    );
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    QrStyle.clear();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => value == null
+      ? const SizedBox.shrink()
+      : Padding(
+          padding: const EdgeInsets.only(top: 12),
+          child: Center(child: QrDisplay(data: value!, size: 180)),
+        );
 }

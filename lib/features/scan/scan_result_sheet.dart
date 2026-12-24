@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../domain/qr_models.dart';
+import '../../shared/qr/collapsible_payload_text.dart';
 import '../../shared/qr/payload_actions.dart';
 
 class ScanResultSheet extends StatefulWidget {
@@ -9,9 +10,11 @@ class ScanResultSheet extends StatefulWidget {
     super.key,
     required this.payload,
     required this.onSave,
+    this.private = false,
     this.uriLauncher,
   });
 
+  final bool private;
   final ParsedQrPayload payload;
   final Future<void> Function() onSave;
   final ExternalUriLauncher? uriLauncher;
@@ -67,7 +70,7 @@ class _ScanResultSheetState extends State<ScanResultSheet> {
                 borderRadius: BorderRadius.circular(16),
               ),
               child: SingleChildScrollView(
-                child: SelectableText(widget.payload.rawData),
+                child: CollapsiblePayloadText(data: widget.payload.rawData),
               ),
             ),
             const SizedBox(height: 20),
@@ -102,11 +105,12 @@ class _ScanResultSheetState extends State<ScanResultSheet> {
                   icon: const Icon(Icons.share_rounded),
                   label: const Text('Share'),
                 ),
-                FilledButton.icon(
-                  onPressed: _saving ? null : _save,
-                  icon: const Icon(Icons.save_rounded),
-                  label: const Text('Save'),
-                ),
+                if (!widget.private)
+                  FilledButton.icon(
+                    onPressed: _saving ? null : _save,
+                    icon: const Icon(Icons.save_rounded),
+                    label: const Text('Save'),
+                  ),
               ],
             ),
             if (_saving) ...[

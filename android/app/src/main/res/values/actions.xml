@@ -1,0 +1,5 @@
+<resources><color name="launcher_bg">#162D34</color>
+<string name="scan">Scan QR</string>
+<string name="create">Create QR</string>
+<string name="pinned">Pinned codes</string>
+</resources>

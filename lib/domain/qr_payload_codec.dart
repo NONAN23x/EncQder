@@ -14,6 +14,14 @@ abstract final class QrPayloadCodec {
     '"',
   };
 
+  static final _wifiPrefix = RegExp(r'^WIFI:', caseSensitive: false);
+  static bool sensitive(String data) => _wifiPrefix.hasMatch(data.trimLeft());
+  static String summary(String data) {
+    if (!sensitive(data)) return data;
+    final wifi = parseWifi(data);
+    return wifi == null ? 'Wi-Fi details hidden' : 'Network · ${wifi.ssid}';
+  }
+
   static ParsedQrPayload classify(String rawData) {
     final wifi = parseWifi(rawData);
     if (wifi != null) {

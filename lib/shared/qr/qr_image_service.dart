@@ -1,30 +1,56 @@
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
-import 'package:pretty_qr_code/pretty_qr_code.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 
 import 'qr_style.dart';
+import 'qr_export.dart';
 
 abstract final class QrImageService {
   static Future<File> createPng(
     BuildContext context, {
     required String data,
     required String fileName,
+    QrExport style = const QrExport(),
+    bool svg = false,
+    bool verify = false,
   }) async {
-    final encoded = QrStyle.encode(data);
-    final bytes = await QrImage(encoded).toImageAsBytes(
-      size: 1024,
-      decoration: QrStyle.decoration(context),
-      configuration: createLocalImageConfiguration(context),
+    final matrix = QrStyle.encode(data);
+    final result = await Isolate.run(
+      () => style.render(matrix, includeSvg: svg),
     );
-    if (bytes == null) {
-      throw StateError('The QR renderer returned no image data.');
-    }
     final directory = await getTemporaryDirectory();
-    final safeName = fileName.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
-    final file = File('${directory.path}/$safeName.png');
-    await file.writeAsBytes(bytes.buffer.asUint8List(), flush: true);
-    return file;
+    final safe = fileName.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+    final png = File('${directory.path}/$safe.png');
+    await png.writeAsBytes(result.png, flush: true);
+    try {
+      if (verify) {
+        final scanner = MobileScannerController(autoStart: false);
+        try {
+          final scan = await scanner.analyzeImage(
+            png.path,
+            formats: const [BarcodeFormat.qrCode],
+          );
+          if (scan?.barcodes.any((b) => b.rawValue == data) != true) {
+            throw const FormatException(
+              'Cannot verify this code. Try a larger size or remove the logo.',
+            );
+          }
+        } finally {
+          await scanner.dispose();
+        }
+      }
+      if (!svg) return png;
+      return await File(
+        '${directory.path}/$safe.svg',
+      ).writeAsString(result.svg, flush: true);
+    } catch (_) {
+      if (await png.exists()) await png.delete();
+      rethrow;
+    } finally {
+      if (svg && await png.exists()) await png.delete();
+    }
   }
 }

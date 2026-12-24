@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -11,25 +12,16 @@ Future<void> main() async {
 
   final directory = await getApplicationDocumentsDirectory();
   final historyStore = HistoryStore(directory: directory);
+  final loadTheme = ThemeController.load().onError((_, _) => ThemeController());
   try {
     await historyStore.initialize();
   } catch (error, stackTrace) {
     debugPrint('History initialization failed: $error\n$stackTrace');
   }
 
-  var themeController = ThemeController();
-  try {
-    themeController = await ThemeController.load();
-  } catch (error, stackTrace) {
-    debugPrint('Theme initialization failed: $error\n$stackTrace');
-  }
-
+  final themeController = await loadTheme;
   final backupService = BackupService(historyStore: historyStore);
-  try {
-    await backupService.clearTemporaryExports(await getTemporaryDirectory());
-  } catch (error, stackTrace) {
-    debugPrint('Temporary backup cleanup failed: $error\n$stackTrace');
-  }
+  unawaited(_cleanup(backupService));
   runApp(
     EncQderApp(
       historyStore: historyStore,
@@ -37,4 +29,12 @@ Future<void> main() async {
       themeController: themeController,
     ),
   );
+}
+
+Future<void> _cleanup(BackupService service) async {
+  try {
+    await service.clearTemporaryExports(await getTemporaryDirectory());
+  } catch (_) {
+    debugPrint('Temporary backup cleanup failed.');
+  }
 }

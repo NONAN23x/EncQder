@@ -107,6 +107,10 @@ void main() {
 
     expect(find.text('Wi-Fi details'), findsOneWidget);
     expect(find.text('Connect'), findsNothing);
+    expect(find.textContaining('secret'), findsNothing);
+    await tester.tap(find.text('Reveal Wi-Fi data'));
+    await tester.pump();
+    expect(find.textContaining('secret'), findsOneWidget);
   });
 
   testWidgets('UPI payload exposes the explicit payment action', (

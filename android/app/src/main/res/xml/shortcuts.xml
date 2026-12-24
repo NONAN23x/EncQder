@@ -1,0 +1,5 @@
+<shortcuts xmlns:tools="http://schemas.android.com/tools" tools:targetApi="25" xmlns:android="http://schemas.android.com/apk/res/android">
+<shortcut android:shortcutId="scan" android:icon="@drawable/qr" android:shortcutShortLabel="@string/scan"><intent android:action="encqder.scan" android:targetPackage="com.nonanTech.EncQder" android:targetClass="com.nonanTech.EncQder.MainActivity"/></shortcut>
+<shortcut android:shortcutId="create" android:icon="@drawable/qr" android:shortcutShortLabel="@string/create"><intent android:action="encqder.create" android:targetPackage="com.nonanTech.EncQder" android:targetClass="com.nonanTech.EncQder.MainActivity"/></shortcut>
+<shortcut android:shortcutId="pinned" android:icon="@drawable/qr" android:shortcutShortLabel="@string/pinned"><intent android:action="encqder.pinned" android:targetPackage="com.nonanTech.EncQder" android:targetClass="com.nonanTech.EncQder.MainActivity"/></shortcut>
+</shortcuts>

@@ -1,3 +1,4 @@
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter/material.dart';
 
@@ -40,6 +41,8 @@ class EncQderApp extends StatelessWidget {
                 );
             return MaterialApp(
               title: 'EncQder',
+              supportedLocales: const [Locale('en'), Locale('hi')],
+              localizationsDelegates: GlobalMaterialLocalizations.delegates,
               debugShowCheckedModeBanner: false,
               themeMode: themeController.themeMode,
               theme: AppTheme.build(lightScheme),

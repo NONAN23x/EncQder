@@ -2,7 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:pretty_qr_code/pretty_qr_code.dart';
 
 abstract final class QrStyle {
-  static QrCode encode(String data) {
+  // Only the latest preview is reused. Release it on dismissal.
+  static (String, QrImage)? _last;
+  static void clear() => _last = null;
+  static QrImage encode(String data) {
+    if (_last case (final key, final image) when key == data) return image;
     Object? lastError;
     for (final level in const [
       QrErrorCorrectLevel.H,
@@ -15,13 +19,14 @@ abstract final class QrStyle {
         // `QrCode.fromData` defers its final capacity check until an image is
         // materialized. Force that work here so the next correction level is
         // actually attempted for long payloads.
-        QrImage(encoded);
-        return encoded;
+        final image = QrImage(encoded);
+        _last = (data, image);
+        return image;
       } catch (error) {
         lastError = error;
       }
     }
-    throw ArgumentError.value(data, 'data', 'Payload is too large: $lastError');
+    throw ArgumentError('Payload is too large: $lastError');
   }
 
   static PrettyQrDecoration decoration(BuildContext _) {

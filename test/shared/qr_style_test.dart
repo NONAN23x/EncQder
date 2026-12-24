@@ -1,6 +1,5 @@
 import 'package:encqder/shared/qr/qr_style.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:pretty_qr_code/pretty_qr_code.dart';
 
 void main() {
   test('long payload fully validates before correction level is selected', () {
@@ -8,7 +7,8 @@ void main() {
 
     final encoded = QrStyle.encode(payload);
 
-    expect(() => QrImage(encoded), returnsNormally);
+    expect(encoded.moduleCount, greaterThan(0));
+    expect(QrStyle.encode(payload), same(encoded));
   });
 
   test('payload beyond QR capacity fails at the encoding boundary', () {

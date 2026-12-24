@@ -87,4 +87,36 @@ void main() {
     expect(find.byKey(const ValueKey('history-list')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('search hides credentials and pin filtering survives edits', (
+    tester,
+  ) async {
+    await tester.runAsync(() async {
+      final store = environment.historyStore;
+      final wifi = await store.saveItem(
+        'WIFI:T:WPA;S:Cafe;P:private111;;',
+        kind: QrKind.wifi,
+      );
+      await store.changeItem(wifi.id, pinned: true);
+      await store.saveItem('https://example.org', kind: QrKind.text);
+    });
+    await tester.pumpWidget(app());
+    await tester.pumpAndSettle();
+    expect(find.text('Cafe'), findsOneWidget);
+    expect(find.text('example.org'), findsOneWidget);
+    expect(find.textContaining('private111'), findsNothing);
+    await tester.tap(find.byTooltip('Search history'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'private111');
+    await tester.pumpAndSettle();
+    expect(find.text('No matching QR codes'), findsOneWidget);
+    await tester.tap(find.byTooltip('Close search'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Filter by type'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pinned').last);
+    await tester.pumpAndSettle();
+    expect(find.text('example.org'), findsNothing);
+    expect(find.text('Cafe'), findsOneWidget);
+  });
 }

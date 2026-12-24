@@ -6,6 +6,28 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  testWidgets('live capacity counts UTF-8 and preserves spaces', (
+    tester,
+  ) async {
+    String? data;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: TextQrForm(onPreview: (v, _) => data = v)),
+      ),
+    );
+    final field = find.byType(TextField);
+    await tester.enterText(field, '  hello  ');
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.tap(find.text('Preview QR code'));
+    expect(data, '  hello  ');
+    await tester.enterText(field, '😀' * 740);
+    await tester.pump();
+    expect(find.text('2960 / 2953 bytes'), findsOneWidget);
+    expect(
+      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+      isNull,
+    );
+  });
   testWidgets('UPI preview stays disabled until an ID is entered', (
     tester,
   ) async {

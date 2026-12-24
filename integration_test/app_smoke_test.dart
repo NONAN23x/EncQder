@@ -59,14 +59,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Your history is empty'), findsOneWidget);
-    expect(
-      tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
-      1,
-    );
-
-    await tester.tap(find.text('Create'));
+    expect(find.byKey(const ValueKey('nav-history')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('nav-create')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Text or URL').first);
+    await tester.tap(find.text('Text / URL').first);
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byType(TextField).first,
@@ -91,10 +87,16 @@ void main() {
 
     expect(historyStore.items.single.data, 'Android integration smoke');
 
-    await tester.tap(find.text('History'));
+    await tester.tap(find.byKey(const ValueKey('nav-history')));
     await tester.pumpAndSettle();
     expect(find.text('Android integration smoke'), findsOneWidget);
     expect(find.byKey(const ValueKey('history-list')), findsOneWidget);
+    await historyStore.setEncryption(true);
+    final restored = HistoryStore(directory: directory);
+    await restored.initialize();
+    expect(restored.encrypted, isTrue);
+    expect(restored.items.single.data, 'Android integration smoke');
+    restored.dispose();
   });
 
   testWidgets('generated PNGs round trip through the Android QR decoder', (
