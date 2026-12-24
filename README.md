@@ -1,5 +1,3 @@
-![EncQder Banner](assets/feature_graphic.png)
-
 # EncQder
 
 EncQder scans and creates QR codes offline on Android 7.0 and later. It needs no account and has no ads or analytics.
