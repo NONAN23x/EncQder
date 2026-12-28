@@ -22,7 +22,7 @@ dependencies:
   share_plus: ^13.3.0
   shared_preferences: ^2.5.5
   url_launcher: ^6.3.2
-  uuid: ^4.6.0
+  uuid: ^4.7.0
   cryptography: ^2.9.0
   flutter_secure_storage: ^11.2.0
   image: ^4.14.0
