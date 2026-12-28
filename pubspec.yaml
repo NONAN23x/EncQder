@@ -21,7 +21,7 @@ dependencies:
   pretty_qr_code: ^3.6.0
   share_plus: ^13.3.0
   shared_preferences: ^2.5.5
-  url_launcher: ^6.3.2
+  url_launcher: ^6.3.3
   uuid: ^4.6.0
   cryptography: ^2.9.0
   flutter_secure_storage: ^11.2.0
