@@ -1,6 +1,6 @@
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 
 import '../data/backup_service.dart';
 import '../data/history_store.dart';
@@ -28,13 +28,17 @@ class EncQderApp extends StatelessWidget {
         return DynamicColorBuilder(
           builder: (lightDynamic, darkDynamic) {
             final lightScheme =
-                lightDynamic?.harmonized() ??
+                (themeController.enabled(AppOption.dynamicColor)
+                    ? lightDynamic?.harmonized()
+                    : null) ??
                 ColorScheme.fromSeed(
                   seedColor: Colors.black,
                   brightness: Brightness.light,
                 );
             final darkScheme =
-                darkDynamic?.harmonized() ??
+                (themeController.enabled(AppOption.dynamicColor)
+                    ? darkDynamic?.harmonized()
+                    : null) ??
                 ColorScheme.fromSeed(
                   seedColor: Colors.white,
                   brightness: Brightness.dark,
@@ -46,7 +50,21 @@ class EncQderApp extends StatelessWidget {
               debugShowCheckedModeBanner: false,
               themeMode: themeController.themeMode,
               theme: AppTheme.build(lightScheme),
-              darkTheme: AppTheme.build(darkScheme),
+              darkTheme: AppTheme.build(
+                darkScheme,
+                black: themeController.enabled(AppOption.black),
+              ),
+              builder: (context, child) {
+                final media = MediaQuery.of(context);
+                return MediaQuery(
+                  data: media.copyWith(
+                    disableAnimations:
+                        media.disableAnimations ||
+                        themeController.enabled(AppOption.reduceMotion),
+                  ),
+                  child: child!,
+                );
+              },
               home: HomeScreen(
                 historyStore: historyStore,
                 backupService: backupService,

@@ -129,6 +129,7 @@ class _WifiQrFormState extends State<WifiQrForm> {
         const SizedBox(height: 12),
         DropdownButtonFormField<WifiSecurity>(
           initialValue: _security,
+          isExpanded: true,
           decoration: const InputDecoration(labelText: 'Security'),
           items: const [
             DropdownMenuItem(
@@ -374,11 +375,10 @@ class _LiveState extends State<_Live> {
 
   void schedule() {
     timer?.cancel();
-    value = null;
-    timer = Timer(
-      const Duration(milliseconds: 300),
-      () => setState(() => value = widget.data),
-    );
+    final data = widget.data;
+    timer = Timer(const Duration(milliseconds: 175), () {
+      if (mounted) setState(() => value = data);
+    });
   }
 
   @override
@@ -390,9 +390,14 @@ class _LiveState extends State<_Live> {
 
   @override
   Widget build(BuildContext context) => value == null
-      ? const SizedBox.shrink()
+      ? const SizedBox(height: 192)
       : Padding(
           padding: const EdgeInsets.only(top: 12),
-          child: Center(child: QrDisplay(data: value!, size: 180)),
+          child: IgnorePointer(
+            ignoring: value != widget.data,
+            child: Center(
+              child: RepaintBoundary(child: QrDisplay(data: value!, size: 180)),
+            ),
+          ),
         );
 }

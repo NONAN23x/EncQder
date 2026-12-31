@@ -31,6 +31,17 @@ class MainActivity : FlutterActivity() {
                     result.success(null)
                     if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) receive(intent)
                 }
+                "version" -> {
+                    @Suppress("DEPRECATION")
+                    val info = packageManager.getPackageInfo(packageName, 0)
+                    @Suppress("DEPRECATION")
+                    val code = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
+                    result.success("Version ${info.versionName} ($code) · Android")
+                }
+                "appSettings" -> {
+                    startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                    result.success(null)
+                }
                 "bright" -> {
                     window.attributes = window.attributes.apply {
                         if (call.arguments == true) {

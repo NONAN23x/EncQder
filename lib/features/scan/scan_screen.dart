@@ -1,9 +1,10 @@
 import 'dart:async';
-import 'package:flutter/services.dart';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../../app/app_theme.dart';
 import '../../domain/qr_models.dart';
 import '../../domain/qr_payload_codec.dart';
 import 'scan_result_sheet.dart';
@@ -18,8 +19,12 @@ class ScanScreen extends StatefulWidget {
     required this.onIdle,
     required this.onSave,
     this.scanner,
+    this.haptics = true,
+    this.idleTimeout = const Duration(minutes: 2),
   });
 
+  final bool haptics;
+  final Duration idleTimeout;
   final bool active;
   final VoidCallback onIdle;
   final Future<void> Function(String data, QrKind kind, QrOrigin origin) onSave;
@@ -32,7 +37,7 @@ class ScanScreen extends StatefulWidget {
 }
 
 class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
-  static const _idleTimeout = Duration(minutes: 2);
+  final _zoomLevel = ValueNotifier<int>(0);
   static const _imageTypes = XTypeGroup(
     label: 'QR code images',
     extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'],
@@ -73,7 +78,10 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
       _mode = ScanMode.normal;
       _batch.clear();
     }
-    if (oldWidget.active != widget.active) _syncCamera();
+    if (oldWidget.active != widget.active ||
+        oldWidget.idleTimeout != widget.idleTimeout) {
+      _syncCamera();
+    }
   }
 
   @override
@@ -85,7 +93,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   void _syncCamera() {
     _idleTimer?.cancel();
     if (_shouldRunCamera) {
-      _idleTimer = Timer(_idleTimeout, widget.onIdle);
+      _idleTimer = Timer(widget.idleTimeout, widget.onIdle);
     }
 
     _cameraOperation = _cameraOperation.then((_) => _applyCameraState());
@@ -103,6 +111,8 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         await _scanner.stop();
         if (!mounted) return;
         _cameraStarted = false;
+        _zoom = 0;
+        _zoomLevel.value = 0;
       }
     } catch (error) {
       if (!mounted) return;
@@ -122,7 +132,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   void _markInteraction() {
     if (!_shouldRunCamera) return;
     _idleTimer?.cancel();
-    _idleTimer = Timer(_idleTimeout, widget.onIdle);
+    _idleTimer = Timer(widget.idleTimeout, widget.onIdle);
   }
 
   Future<void> _showResult(ScanCapture capture) async {
@@ -138,7 +148,9 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
             QrPayloadCodec.classify(value).kind,
             QrOrigin.scanned,
           );
-          unawaited(HapticFeedback.selectionClick());
+          if (!mounted) return;
+          _markInteraction();
+          if (widget.haptics) unawaited(HapticFeedback.selectionClick());
         } catch (_) {
           if (mounted) {
             setState(() => _batch.remove(value));
@@ -199,7 +211,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         );
       }
       if (!mounted || data == null || !widget.active) return;
-      unawaited(HapticFeedback.selectionClick());
+      if (widget.haptics) unawaited(HapticFeedback.selectionClick());
       final payload = QrPayloadCodec.classify(data);
       await showModalBottomSheet<void>(
         context: context,
@@ -241,6 +253,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _zoomLevel.dispose();
     _idleTimer?.cancel();
     _batch.clear();
     unawaited(_cameraOperation.then((_) => _scanner.dispose()));
@@ -259,6 +272,12 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
         actions: [
           PopupMenuButton<ScanMode>(
             tooltip: 'Scan mode',
+            initialValue: _mode,
+            icon: Icon(switch (_mode) {
+              ScanMode.normal => Icons.tune_rounded,
+              ScanMode.private => Icons.lock_rounded,
+              ScanMode.batch => Icons.layers_rounded,
+            }),
             enabled: !_processing,
             onSelected: (mode) => setState(() {
               _mode = mode;
@@ -322,7 +341,10 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                         0.0,
                         1.0,
                       );
-                      unawaited(_control(camera.zoom(_zoom)));
+                      final level = (_zoom * 100).round();
+                      if (_zoomLevel.value == level) return;
+                      _zoomLevel.value = level;
+                      unawaited(_control(camera.zoom(level / 100)));
                     }
                   },
                   child: _scanner.buildPreview(
@@ -334,7 +356,7 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                     ),
                     overlayBuilder: (context, constraints) =>
                         TweenAnimationBuilder<double>(
-                          duration: const Duration(milliseconds: 320),
+                          duration: Ui.motion(context),
                           curve: Curves.easeOutCubic,
                           tween: Tween(begin: 12, end: 0),
                           builder: (_, inset, _) => SizedBox.expand(
@@ -349,11 +371,24 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                 );
               },
             ),
+            Positioned(
+              top: 12,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: ValueListenableBuilder<int>(
+                  valueListenable: _zoomLevel,
+                  builder: (context, level, _) => level == 0
+                      ? const SizedBox.shrink()
+                      : Chip(label: Text('Zoom $level%')),
+                ),
+              ),
+            ),
             if (_processing) const ColoredBox(color: Colors.black87),
             Positioned(
-              left: 24,
-              right: 24,
-              bottom: 24,
+              left: Ui.gutter,
+              right: Ui.gutter,
+              bottom: 16,
               child: Row(
                 children: [
                   if (_scanner case final MobileScannerBoundary camera)
@@ -362,13 +397,17 @@ class _ScanScreenState extends State<ScanScreen> with WidgetsBindingObserver {
                       onPressed: _processing
                           ? null
                           : () => _control(camera.torch()),
-                      icon: const Icon(Icons.flashlight_on_outlined),
+                      icon: const Icon(Icons.flashlight_on_rounded),
                     ),
+                  const SizedBox(width: 12),
                   Expanded(
                     child: FilledButton.tonalIcon(
                       onPressed: _processing ? null : () => _process(),
                       icon: const Icon(Icons.photo_library_rounded),
-                      label: const Text('Scan from gallery'),
+                      label: const Text(
+                        'Scan from gallery',
+                        textAlign: TextAlign.center,
+                      ),
                     ),
                   ),
                 ],
@@ -394,7 +433,7 @@ class _CameraErrorView extends StatelessWidget {
       color: Theme.of(context).colorScheme.surface,
       child: Center(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(32),
+          padding: const EdgeInsets.fromLTRB(24, 24, 24, 128),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -420,6 +459,20 @@ class _CameraErrorView extends StatelessWidget {
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 16),
+              if (permissionDenied)
+                TextButton.icon(
+                  onPressed: () async {
+                    try {
+                      await const MethodChannel(
+                        'encqder/android',
+                      ).invokeMethod<void>('appSettings');
+                    } on PlatformException {
+                      if (context.mounted) onRetry();
+                    }
+                  },
+                  icon: const Icon(Icons.settings_rounded),
+                  label: const Text('Open settings'),
+                ),
               FilledButton.icon(
                 onPressed: onRetry,
                 icon: const Icon(Icons.refresh_rounded),
@@ -448,11 +501,33 @@ class _ScannerOverlayPainter extends CustomPainter {
       overlay,
       Paint()..color = Colors.black.withValues(alpha: 0.55),
     );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(cutout, const Radius.circular(28)),
-      Paint()
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 3
+    final brackets = Path();
+    final pen = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round;
+    final arm = (cutout.width * .2).clamp(0.0, 52.0);
+    final radius = arm * .55;
+    for (final dx in [-1.0, 1.0]) {
+      for (final dy in [-1.0, 1.0]) {
+        final x = dx > 0 ? cutout.left : cutout.right;
+        final y = dy > 0 ? cutout.top : cutout.bottom;
+        brackets
+          ..moveTo(x + dx * arm, y)
+          ..lineTo(x + dx * radius, y)
+          ..quadraticBezierTo(x, y, x, y + dy * radius)
+          ..lineTo(x, y + dy * arm);
+      }
+    }
+    canvas.drawPath(
+      brackets,
+      pen
+        ..strokeWidth = 6
+        ..color = Colors.black45,
+    );
+    canvas.drawPath(
+      brackets,
+      pen
+        ..strokeWidth = 4
         ..color = Colors.white,
     );
   }

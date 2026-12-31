@@ -2,11 +2,11 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:flutter/material.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:path_provider/path_provider.dart';
 
-import 'qr_style.dart';
 import 'qr_export.dart';
+import 'qr_style.dart';
 
 abstract final class QrImageService {
   static Future<File> createPng(
@@ -17,7 +17,7 @@ abstract final class QrImageService {
     bool svg = false,
     bool verify = false,
   }) async {
-    final matrix = QrStyle.encode(data);
+    final matrix = await QrStyle.prepare(data);
     final result = await Isolate.run(
       () => style.render(matrix, includeSvg: svg),
     );

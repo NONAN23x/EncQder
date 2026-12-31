@@ -114,7 +114,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Filter by type'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Pinned').last);
+    await tester.tap(
+      find.widgetWithText(CheckedPopupMenuItem<String>, 'Pinned'),
+    );
     await tester.pumpAndSettle();
     expect(find.text('example.org'), findsNothing);
     expect(find.text('Cafe'), findsOneWidget);

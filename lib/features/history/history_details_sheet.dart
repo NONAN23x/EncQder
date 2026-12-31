@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../app/app_theme.dart';
 import '../../data/history_store.dart';
 import '../../domain/qr_models.dart';
 import '../../domain/qr_payload_codec.dart';
@@ -96,7 +97,7 @@ class _HistoryDetailsSheetState extends State<HistoryDetailsSheet> {
       if (result.trim().isEmpty) {
         throw const FormatException('Enter QR content.');
       }
-      QrStyle.encode(result);
+      await QrStyle.prepare(result);
       await widget.historyStore.changeItem(item.id, data: result);
     });
   }
@@ -208,12 +209,9 @@ class _HistoryDetailsSheetState extends State<HistoryDetailsSheet> {
         final title = item.label.isEmpty ? 'QR code' : item.label;
 
         return SingleChildScrollView(
-          padding: EdgeInsets.fromLTRB(
-            24,
-            8,
-            24,
-            24 + MediaQuery.viewInsetsOf(context).bottom,
-          ),
+          padding: Ui.page(
+            context,
+          ).copyWith(bottom: 24 + MediaQuery.viewInsetsOf(context).bottom),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -225,8 +223,9 @@ class _HistoryDetailsSheetState extends State<HistoryDetailsSheet> {
                       title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.headlineSmall
-                          ?.copyWith(fontWeight: FontWeight.w700),
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                   IconButton(
@@ -256,7 +255,7 @@ class _HistoryDetailsSheetState extends State<HistoryDetailsSheet> {
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
                   color: colors.surfaceContainerHigh,
-                  borderRadius: BorderRadius.circular(16),
+                  borderRadius: BorderRadius.circular(Ui.small),
                 ),
                 child: CollapsiblePayloadText(
                   key: ValueKey(item.data),

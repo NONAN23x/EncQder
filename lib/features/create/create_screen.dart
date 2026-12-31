@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../../app/app_theme.dart';
 import '../../data/history_store.dart';
 import '../../domain/qr_models.dart';
-import '../../shared/qr/collapsible_payload_text.dart';
-import '../../shared/qr/qr_display.dart';
 import '../../shared/qr/qr_share_sheet.dart';
 import '../../shared/qr/qr_style.dart';
 import 'create_forms.dart';
@@ -30,10 +29,21 @@ class _CreateScreenState extends State<CreateScreen>
   @override
   bool get wantKeepAlive => true;
 
+  bool _opening = false;
   Future<void> _showPreview(String data, QrKind kind) async {
+    if (_opening) return;
+    _opening = true;
+    try {
+      await _openPreview(data, kind);
+    } finally {
+      _opening = false;
+    }
+  }
+
+  Future<void> _openPreview(String data, QrKind kind) async {
     FocusManager.instance.primaryFocus?.unfocus();
     try {
-      QrStyle.encode(data);
+      await QrStyle.prepare(data);
     } catch (_) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -55,11 +65,12 @@ class _CreateScreenState extends State<CreateScreen>
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
-      builder: (sheetContext) => _PreviewSheet(
+      useSafeArea: true,
+      builder: (sheetContext) => QrShareSheet(
         item: preview,
         onSave: () async {
           await widget.historyStore.saveItem(data, kind: kind);
-          if (sheetContext.mounted) Navigator.pop(sheetContext);
+
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
               const SnackBar(
@@ -83,10 +94,10 @@ class _CreateScreenState extends State<CreateScreen>
         animation: widget.historyStore,
         builder: (context, _) {
           return ListView(
-            padding: const EdgeInsets.all(24),
+            padding: Ui.page(context),
             children: [
               ClipRRect(
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(Ui.card),
                 child: Column(
                   children: [
                     _CreateSection(
@@ -119,10 +130,11 @@ class _CreateScreenState extends State<CreateScreen>
                         () => _openSection = _openSection == 2 ? null : 2,
                       ),
                       child: UpiQrForm(
-                        suggestions: widget.historyStore.getRecentUpiIds(),
+                        suggestions: _openSection == 2
+                            ? widget.historyStore.getRecentUpiIds()
+                            : const [],
                         onForgetSuggestion: (vpa) async {
                           await widget.historyStore.forgetUpiId(vpa);
-                          if (mounted) setState(() {});
                         },
                         onPreview: _showPreview,
                       ),
@@ -156,36 +168,30 @@ class _CreateSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final content = expanded
+        ? Padding(
+            padding: const EdgeInsets.fromLTRB(Ui.inset, 0, Ui.inset, Ui.inset),
+            child: child,
+          )
+        : const SizedBox.shrink();
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 400),
+      duration: Ui.motion(context, 240),
       curve: Curves.easeOutCubic,
-      margin: EdgeInsets.only(
-        bottom: expanded ? 24 : 12,
-        top: expanded ? 12 : 0,
-      ),
+      margin: const EdgeInsets.only(bottom: 12),
       decoration: BoxDecoration(
         color: expanded
             ? theme.colorScheme.surfaceContainerHigh
             : theme.colorScheme.surfaceContainer,
-        borderRadius: BorderRadius.circular(expanded ? 24 : 16),
+        borderRadius: BorderRadius.circular(Ui.card),
         border: Border.all(
           color: expanded
               ? theme.colorScheme.primary.withValues(alpha: 0.3)
               : theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
           width: expanded ? 2 : 1,
         ),
-        boxShadow: expanded
-            ? [
-                BoxShadow(
-                  color: theme.colorScheme.primary.withValues(alpha: 0.08),
-                  blurRadius: 20,
-                  offset: const Offset(0, 10),
-                ),
-              ]
-            : const [],
       ),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(expanded ? 24 : 16),
+        borderRadius: BorderRadius.circular(Ui.card),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -198,8 +204,8 @@ class _CreateSection extends StatelessWidget {
                   onTap: onTap,
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 20,
+                      horizontal: Ui.inset,
+                      vertical: Ui.inset,
                     ),
                     child: Row(
                       children: [
@@ -235,7 +241,7 @@ class _CreateSection extends StatelessWidget {
                         ),
                         AnimatedRotation(
                           turns: expanded ? 0.5 : 0,
-                          duration: const Duration(milliseconds: 300),
+                          duration: Ui.motion(context),
                           curve: Curves.easeInOutCubic,
                           child: Icon(
                             Icons.keyboard_arrow_down_rounded,
@@ -250,103 +256,15 @@ class _CreateSection extends StatelessWidget {
                 ),
               ),
             ),
-            AnimatedSize(
-              duration: const Duration(milliseconds: 400),
-              curve: Curves.easeInOutCubic,
-              alignment: Alignment.topCenter,
-              child: expanded
-                  ? Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-                      child: child,
-                    )
-                  : const SizedBox.shrink(),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _PreviewSheet extends StatefulWidget {
-  const _PreviewSheet({required this.item, required this.onSave});
-
-  final QrItem item;
-  final Future<void> Function() onSave;
-
-  @override
-  State<_PreviewSheet> createState() => _PreviewSheetState();
-}
-
-class _PreviewSheetState extends State<_PreviewSheet> {
-  bool _saving = false;
-
-  Future<void> _save() async {
-    setState(() => _saving = true);
-    try {
-      await widget.onSave();
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Could not save QR code: $error')));
-      setState(() => _saving = false);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(24, 8, 24, 24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Text(
-              'Preview',
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.headlineSmall,
-            ),
-            const SizedBox(height: 20),
-            Center(child: QrDisplay(data: widget.item.data, size: 260)),
-            const SizedBox(height: 20),
-            Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceContainerHigh,
-                borderRadius: BorderRadius.circular(16),
+            if (MediaQuery.disableAnimationsOf(context))
+              content
+            else
+              AnimatedSize(
+                duration: Ui.motion(context, 240),
+                curve: Curves.easeOutCubic,
+                alignment: Alignment.topCenter,
+                child: content,
               ),
-              child: CollapsiblePayloadText(data: widget.item.data),
-            ),
-            const SizedBox(height: 20),
-            OverflowBar(
-              alignment: MainAxisAlignment.center,
-              overflowAlignment: OverflowBarAlignment.center,
-              spacing: 12,
-              overflowSpacing: 12,
-              children: [
-                OutlinedButton.icon(
-                  onPressed: () => showModalBottomSheet<void>(
-                    context: context,
-                    showDragHandle: true,
-                    isScrollControlled: true,
-                    useSafeArea: true,
-                    builder: (_) => QrShareSheet(item: widget.item),
-                  ),
-                  icon: const Icon(Icons.share_rounded),
-                  label: const Text('Use'),
-                ),
-                FilledButton.icon(
-                  onPressed: _saving ? null : _save,
-                  icon: const Icon(Icons.save_rounded),
-                  label: const Text('Save'),
-                ),
-              ],
-            ),
-            if (_saving) ...[
-              const SizedBox(height: 16),
-              const LinearProgressIndicator(),
-            ],
           ],
         ),
       ),

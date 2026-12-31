@@ -1,16 +1,16 @@
 import 'dart:async';
-import 'dart:collection';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
-import 'package:flutter/foundation.dart';
 import 'package:cryptography/cryptography.dart';
-import 'protection.dart';
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import '../domain/qr_models.dart';
 import '../domain/qr_payload_codec.dart';
+import 'protection.dart';
 
 const String historyDocumentFormat = 'encqder-history';
 const int historySchemaVersion = 2;
@@ -268,7 +268,8 @@ final class HistoryStore extends ChangeNotifier {
   File get _backupTemporaryFile => File(_pathFor('$fileName.bak.tmp'));
 
   bool get isInitialized => _initialized;
-  UnmodifiableListView<QrItem> get items => UnmodifiableListView(_items);
+  // Every committed list is immutable. Its identity also identifies the revision.
+  List<QrItem> get items => _items;
   Object? get lastError => _lastError;
   StackTrace? get lastStackTrace => _lastStackTrace;
   HistoryRecoveryNotice? get recoveryNotice => _recoveryNotice;
@@ -281,6 +282,7 @@ final class HistoryStore extends ChangeNotifier {
         await directory.create(recursive: true);
         final loaded = await _loadInitialItems();
         _items = List<QrItem>.unmodifiable(loaded);
+        _recent = null;
         _initialized = true;
         notifyListeners();
       } catch (error, stackTrace) {
@@ -292,10 +294,12 @@ final class HistoryStore extends ChangeNotifier {
 
   Future<List<QrItem>> getHistory() async {
     await initialize();
-    return List<QrItem>.unmodifiable(_items);
+    return _items;
   }
 
-  List<String> getRecentUpiIds() {
+  List<String>? _recent;
+  List<String> getRecentUpiIds() => _recent ??= _upiSuggestions();
+  List<String> _upiSuggestions() {
     final ids = <String, String>{};
     for (final item in _items) {
       if (item.kind != QrKind.upi || item.hiddenFromUpiSuggestions) continue;
@@ -380,10 +384,12 @@ final class HistoryStore extends ChangeNotifier {
     });
   }
 
-  Future<void> removeItem(String id) async {
+  Future<void> removeItem(String id) => removeItems({id});
+  Future<void> removeItems(Set<String> ids) async {
+    final selected = Set<String>.of(ids);
     await initialize();
     await _serializedMutation(() async {
-      final next = _items.where((item) => item.id != id).toList();
+      final next = _items.where((item) => !selected.contains(item.id)).toList();
       if (next.length == _items.length) return;
       await _commit(next);
     });
@@ -397,6 +403,7 @@ final class HistoryStore extends ChangeNotifier {
       final preferences = await _preferencesProvider();
       await preferences.remove(legacyPreferencesKey);
       _items = const <QrItem>[];
+      _recent = null;
       _recoveryNotice = null;
       notifyListeners();
     });
@@ -561,19 +568,37 @@ final class HistoryStore extends ChangeNotifier {
     final key = Protection.matches(bytes, Protection.local)
         ? await Protection.deviceKey(create: false)
         : null;
-    final decoded = HistoryDocumentCodec.decode(
-      utf8.decode(key == null ? bytes : await Protection.open(bytes, key)),
+    final decoded = await _decodeBytes(
+      key == null ? bytes : await Protection.open(bytes, key),
     );
     _key = key;
     return decoded;
   }
 
-  Future<void> _commit(List<QrItem> next) async {
-    for (final item in next) {
-      HistoryDocumentCodec.validateQrItem(item);
+  static Future<DecodedHistoryDocument> _decodeBytes(List<int> bytes) async {
+    DecodedHistoryDocument decode() =>
+        HistoryDocumentCodec.decode(utf8.decode(bytes));
+    return bytes.length >= 128 * 1024 ? Isolate.run(decode) : decode();
+  }
+
+  static Future<Uint8List> _encodeItems(
+    Iterable<QrItem> items,
+    DateTime now,
+  ) async {
+    Uint8List encode() {
+      for (final item in items) {
+        HistoryDocumentCodec.validateQrItem(item);
+      }
+      return utf8.encode(HistoryDocumentCodec.encode(items, generatedAt: now));
     }
+
+    return items.length >= 256 ? Isolate.run(encode) : encode();
+  }
+
+  Future<void> _commit(List<QrItem> next) async {
     await _persistItems(next);
     _items = List<QrItem>.unmodifiable(next);
+    _recent = null;
     _lastError = null;
     _lastStackTrace = null;
     notifyListeners();
@@ -584,8 +609,7 @@ final class HistoryStore extends ChangeNotifier {
     bool preservePrevious = true,
     bool replaceBackup = false,
   }) async {
-    final encoded = HistoryDocumentCodec.encode(items, generatedAt: _clock());
-    final clear = utf8.encode(encoded);
+    final clear = await _encodeItems(items, _clock());
     final bytes = _key == null ? clear : await Protection.seal(clear, _key!);
 
     await _fileWriter(_temporaryFile, bytes);
@@ -596,7 +620,7 @@ final class HistoryStore extends ChangeNotifier {
       final backup = replaceBackup ? bytes : await _primaryFile.readAsBytes();
       if (!replaceBackup) {
         if (_key == null) {
-          HistoryDocumentCodec.decode(utf8.decode(backup));
+          await _decodeBytes(backup);
         } else {
           await Protection.open(backup, _key!);
         }

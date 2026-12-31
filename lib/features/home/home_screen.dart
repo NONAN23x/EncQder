@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../app/app_theme.dart';
 import '../../app/theme_controller.dart';
 import '../../data/backup_service.dart';
 import '../../data/history_store.dart';
@@ -29,8 +30,10 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  final PageController _pageController = PageController(initialPage: 1);
-  int _selectedIndex = 1;
+  late int _selectedIndex = widget.themeController.number(AppOption.startup);
+  late final PageController _pageController = PageController(
+    initialPage: _selectedIndex,
+  );
 
   static const _android = MethodChannel('encqder/android');
   String? _sharedText;
@@ -108,10 +111,15 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _selectPage(int index) {
     FocusManager.instance.primaryFocus?.unfocus();
+    final controller = _pageController;
     setState(() => _selectedIndex = index);
-    _pageController.animateToPage(
+    if (MediaQuery.disableAnimationsOf(context)) {
+      controller.jumpToPage(index);
+      return;
+    }
+    controller.animateToPage(
       index,
-      duration: const Duration(milliseconds: 350),
+      duration: Ui.motion(context, 220),
       curve: Curves.easeInOutCubicEmphasized,
     );
   }
@@ -146,6 +154,10 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           ScanScreen(
             active: _selectedIndex == 2,
+            haptics: widget.themeController.enabled(AppOption.haptics),
+            idleTimeout: Duration(
+              minutes: widget.themeController.number(AppOption.timeout),
+            ),
             onIdle: () => _selectPage(1),
             onSave: (data, kind, origin) async {
               await widget.historyStore.saveItem(
@@ -165,23 +177,16 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
       bottomNavigationBar: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+          padding: Ui.page(context).copyWith(bottom: 8),
           child: Container(
             key: const ValueKey('home-bottom-navigation'),
             padding: const EdgeInsets.symmetric(vertical: 8),
             decoration: BoxDecoration(
               color: Theme.of(context).cardTheme.color,
-              borderRadius: BorderRadius.circular(30),
+              borderRadius: BorderRadius.circular(Ui.sheet),
               border: Border.all(
                 color: Theme.of(context).colorScheme.outlineVariant,
               ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.05),
-                  blurRadius: 10,
-                  offset: const Offset(0, 5),
-                ),
-              ],
             ),
             child: SizedBox(
               height: 48,
@@ -219,7 +224,7 @@ class _HomeScreenState extends State<HomeScreen> {
                             children: [
                               Expanded(
                                 child: _NavigationItem(
-                                  icon: Icons.edit_outlined,
+                                  icon: Icons.edit_rounded,
                                   label: 'Create',
                                   index: 0,
                                   currentPage: currentPage,
@@ -228,7 +233,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               ),
                               Expanded(
                                 child: _NavigationItem(
-                                  icon: Icons.history_outlined,
+                                  icon: Icons.history_rounded,
                                   label: 'History',
                                   index: 1,
                                   currentPage: currentPage,
@@ -237,7 +242,7 @@ class _HomeScreenState extends State<HomeScreen> {
                               ),
                               Expanded(
                                 child: _NavigationItem(
-                                  icon: Icons.qr_code_scanner_outlined,
+                                  icon: Icons.qr_code_scanner_rounded,
                                   label: 'Scan',
                                   index: 2,
                                   currentPage: currentPage,
@@ -283,7 +288,7 @@ class _NavigationItem extends StatelessWidget {
     final selectedAmount = (1 - (currentPage - index).abs()).clamp(0.0, 1.0);
     final colors = Theme.of(context).colorScheme;
     final color = Color.lerp(
-      colors.onSurface.withValues(alpha: 0.5),
+      colors.onSurfaceVariant,
       colors.primary,
       selectedAmount,
     );
@@ -298,41 +303,67 @@ class _NavigationItem extends StatelessWidget {
         onTap: () => onTap(index),
         child: ConstrainedBox(
           constraints: const BoxConstraints(minHeight: 48),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, color: color),
-              Flexible(
-                child: ClipRect(
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    widthFactor: selectedAmount,
-                    child: Opacity(
-                      opacity: selectedAmount,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const SizedBox(width: 8),
-                          Flexible(
+          child: MediaQuery.textScalerOf(context).scale(14) > 18
+              ? ExcludeSemantics(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(icon, color: color, size: 20),
+                      Flexible(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
                             child: Text(
                               caption,
-                              maxLines: 1,
-                              overflow: TextOverflow.fade,
-                              softWrap: false,
                               style: TextStyle(
                                 color: color,
+                                fontSize: 12,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
                           ),
-                        ],
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              : Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(icon, color: color),
+                    Flexible(
+                      child: ClipRect(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          widthFactor: selectedAmount,
+                          child: ExcludeSemantics(
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const SizedBox(width: 8),
+                                Flexible(
+                                  child: Text(
+                                    caption,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.fade,
+                                    softWrap: false,
+                                    style: TextStyle(
+                                      color: color?.withValues(
+                                        alpha: selectedAmount,
+                                      ),
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                  ),
+                  ],
                 ),
-              ),
-            ],
-          ),
         ),
       ),
     );

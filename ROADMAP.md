@@ -9,6 +9,13 @@
 - [ ] Consider contact, calendar, and map actions only after the core release is stable.
 - [ ] Remove legacy ZIP import after a documented migration window.
 
+## Version 1.3.0
+
+- Choose the startup tab, camera timeout, haptics, system colors, reduced motion and a pure black background.
+- Long-press saved codes for bulk export or deletion with Undo.
+- Save, customize and share from one preview. Export preferences stay on the device.
+- Reuse history search results and process large QR codes and history files in background isolates.
+
 ## Version 1.2.0
 
 - Search, pin, edit and filter saved codes.

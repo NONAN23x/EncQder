@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../app/app_theme.dart';
 import '../../domain/qr_models.dart';
 import '../../shared/qr/collapsible_payload_text.dart';
 import '../../shared/qr/payload_actions.dart';
@@ -47,19 +48,37 @@ class _ScanResultSheetState extends State<ScanResultSheet> {
     final actionLabel = PayloadActions.labelFor(widget.payload);
     return SafeArea(
       child: SingleChildScrollView(
-        padding: EdgeInsets.fromLTRB(
-          24,
-          20,
-          24,
-          24 + MediaQuery.viewInsetsOf(context).bottom,
-        ),
+        padding: Ui.page(
+          context,
+        ).copyWith(bottom: 24 + MediaQuery.viewInsetsOf(context).bottom),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(
-              'Scanned content',
-              style: Theme.of(context).textTheme.headlineSmall,
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                TweenAnimationBuilder<double>(
+                  duration: Ui.motion(context),
+                  tween: Tween(begin: 0.7, end: 1),
+                  curve: Curves.easeOutCubic,
+                  builder: (_, scale, child) =>
+                      Transform.scale(scale: scale, child: child),
+                  child: Icon(
+                    widget.private
+                        ? Icons.lock_rounded
+                        : Icons.check_circle_rounded,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: Text(
+                    'Scanned content',
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                ),
+              ],
             ),
             const SizedBox(height: 16),
             Container(
@@ -67,7 +86,7 @@ class _ScanResultSheetState extends State<ScanResultSheet> {
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
                 color: Theme.of(context).colorScheme.surfaceContainerHigh,
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(Ui.small),
               ),
               child: SingleChildScrollView(
                 child: CollapsiblePayloadText(data: widget.payload.rawData),

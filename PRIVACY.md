@@ -12,7 +12,7 @@ EncQder may store the following on the device:
 - User-provided labels and pinned status
 - Creation timestamps and whether an item was generated, scanned, or imported
 - QR content type and UPI suggestion preferences
-- The selected light, dark, or system theme preference
+- Appearance, startup, scanner and QR export preferences, including colors and image size
 
 History starts as plaintext JSON in the app-private documents directory. Turning on Encrypt history protects local history and recovery files with AES-GCM using a key held in Android secure storage. The app can read this content while open. Turning off encryption writes plain JSON again. Previously exported files are independent of this setting.
 

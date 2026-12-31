@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 
@@ -10,18 +11,14 @@ import 'data/history_store.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  final loadTheme = ThemeController.load().onError((_, _) => ThemeController());
   final directory = await getApplicationDocumentsDirectory();
   final historyStore = HistoryStore(directory: directory);
-  final loadTheme = ThemeController.load().onError((_, _) => ThemeController());
-  try {
-    await historyStore.initialize();
-  } catch (error, stackTrace) {
-    debugPrint('History initialization failed: $error\n$stackTrace');
-  }
 
+  final loading = _initialize(historyStore);
   final themeController = await loadTheme;
   final backupService = BackupService(historyStore: historyStore);
-  unawaited(_cleanup(backupService));
+
   runApp(
     EncQderApp(
       historyStore: historyStore,
@@ -29,6 +26,16 @@ Future<void> main() async {
       themeController: themeController,
     ),
   );
+  await loading;
+  unawaited(_cleanup(backupService));
+}
+
+Future<void> _initialize(HistoryStore historyStore) async {
+  try {
+    await historyStore.initialize();
+  } catch (error, stackTrace) {
+    debugPrint('History initialization failed: $error\n$stackTrace');
+  }
 }
 
 Future<void> _cleanup(BackupService service) async {

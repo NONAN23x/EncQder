@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../app/app_theme.dart';
 import '../../domain/qr_models.dart';
 import '../../domain/qr_payload_codec.dart';
 
@@ -9,11 +10,15 @@ class HistoryCard extends StatelessWidget {
     required this.item,
     required this.formattedDate,
     required this.onTap,
+    this.onLongPress,
+    this.selected = false,
   });
 
   final QrItem item;
   final String formattedDate;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final bool selected;
 
   @override
   Widget build(BuildContext context) {
@@ -22,29 +27,37 @@ class HistoryCard extends StatelessWidget {
     final label = item.label.isEmpty ? _fallbackLabel(item.kind) : item.label;
 
     return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      color: colors.surfaceContainer,
+      margin: const EdgeInsets.only(bottom: 8),
+      color: selected ? colors.secondaryContainer : colors.surfaceContainerLow,
       clipBehavior: Clip.antiAlias,
       child: Semantics(
         button: true,
+        selected: selected,
         label: '$label, ${_kindLabel(item.kind)}, $formattedDate',
         child: InkWell(
           onTap: onTap,
+          onLongPress: onLongPress,
           child: Padding(
-            padding: const EdgeInsets.all(16),
+            padding: const EdgeInsets.all(Ui.inset),
             child: Row(
               children: [
                 Container(
-                  width: 56,
-                  height: 56,
+                  width: 44,
+                  height: 44,
                   decoration: BoxDecoration(
                     color: colors.primaryContainer,
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: BorderRadius.circular(Ui.small),
                   ),
                   child: Icon(
-                    _kindIcon(item.kind),
+                    selected
+                        ? Icons.check_rounded
+                        : item.kind == QrKind.text &&
+                              QrPayloadCodec.parseAllowedWebUri(item.data) !=
+                                  null
+                        ? Icons.link_rounded
+                        : _kindIcon(item.kind),
                     color: colors.onPrimaryContainer,
-                    size: 28,
+                    size: 24,
                   ),
                 ),
                 const SizedBox(width: 16),
@@ -69,21 +82,12 @@ class HistoryCard extends StatelessWidget {
                           color: colors.onSurfaceVariant,
                         ),
                       ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          _MetadataChip(label: _originLabel(item.origin)),
-                          _MetadataChip(label: _kindLabel(item.kind)),
-                          Text(
-                            formattedDate,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
+                      const SizedBox(height: 4),
+                      Text(
+                        '${_originLabel(item.origin)} · $formattedDate',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
                       ),
                     ],
                   ),
@@ -126,29 +130,4 @@ class HistoryCard extends StatelessWidget {
     QrKind.wifi => 'Wi-Fi code',
     QrKind.upi => 'UPI code',
   };
-}
-
-class _MetadataChip extends StatelessWidget {
-  const _MetadataChip({required this.label});
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: colors.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Text(
-        label,
-        style: Theme.of(context).textTheme.labelSmall?.copyWith(
-          color: colors.onSurfaceVariant,
-          fontWeight: FontWeight.w700,
-        ),
-      ),
-    );
-  }
 }

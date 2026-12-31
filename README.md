@@ -10,7 +10,7 @@ EncQder scans and creates QR codes offline on Android 7.0 and later. It needs no
 
 **Create** a code for text, a link, Wi-Fi access or a UPI payment. Preview it as you type, choose colors, add a PNG logo and export a PNG or SVG. EncQder checks a PNG rendering with the Android decoder before sharing.
 
-**Find saved codes** by label, content, type or date. Pin favorites for quick access from the home screen widget. Swipe to remove a code and tap Undo to restore it.
+**Find saved codes** by label, content, type or date. Pin favorites for quick access from the home screen widget. Swipe to remove a code and tap Undo to restore it. Long-press a code to select several for export or deletion.
 
 ## Moving to another phone
 

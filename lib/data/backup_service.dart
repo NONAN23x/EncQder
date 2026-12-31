@@ -63,6 +63,7 @@ final class BackupService {
   Future<File> exportToDirectory(
     Directory directory, {
     String? password,
+    Set<String>? selected,
   }) async {
     await historyStore.initialize();
     await directory.create(recursive: true);
@@ -78,7 +79,7 @@ final class BackupService {
       file = File('$basePath-${suffix++}.$ext');
     }
     final temporary = File('${file.path}.tmp');
-    final source = encodeBackup();
+    final source = encodeBackup(selected: selected);
     final bytes = password == null
         ? source
         : await Protection.export(source, password);
@@ -109,14 +110,19 @@ final class BackupService {
     }
   }
 
-  Uint8List encodeBackup() {
-    if (historyStore.items.length > maximumBackupItems) {
+  Uint8List encodeBackup({Set<String>? selected}) {
+    final items = selected == null
+        ? historyStore.items
+        : historyStore.items
+              .where((item) => selected.contains(item.id))
+              .toList();
+    if (items.length > maximumBackupItems) {
       throw const BackupLimitException(
         'Export exceeds 10,000 items. Reduce history before exporting.',
       );
     }
     final source = HistoryDocumentCodec.encode(
-      historyStore.items,
+      items,
       generatedAt: _clock(),
       pretty: true,
     );
